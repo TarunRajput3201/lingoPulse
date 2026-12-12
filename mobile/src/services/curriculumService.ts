@@ -61,7 +61,8 @@ export const CurriculumService = {
   // 2. Get Learning Path with dynamic progression (unlocked/completed states & best scores)
   async getLearningPath(
     courseId?: string,
-    targetLang?: string
+    targetLang?: string,
+    knownLang?: string
   ): Promise<{
     course: StaticCourse;
     units: Array<{
@@ -87,24 +88,33 @@ export const CurriculumService = {
       }>;
     }>;
   }> {
+    const resolvedKnown =
+      knownLang ||
+      (await StorageService.getItem('lingopulse_active_known_lang')) ||
+      'en';
     const resolvedCourse =
-      (courseId ? getStaticCourseById(courseId) : undefined) ||
-      (targetLang ? getStaticCourseByLanguage(targetLang) : undefined) ||
-      getStaticCourseByLanguage('es') ||
-      getStaticCourseByLanguage('en');
+      (courseId ? getStaticCourseById(courseId, resolvedKnown) : undefined) ||
+      (targetLang ? getStaticCourseByLanguage(targetLang, resolvedKnown) : undefined) ||
+      getStaticCourseByLanguage('es', resolvedKnown) ||
+      getStaticCourseByLanguage('en', resolvedKnown);
 
     if (!resolvedCourse) {
       throw new Error(`[CurriculumService] Course not found for id: "${courseId}" or targetLang: "${targetLang}"`);
     }
 
-    const courseCode = resolvedCourse.code.toLowerCase().trim();
-    const courseProgressKey = `lingopulse_completed_lessons_${courseCode}`;
-    const bestScoresKey = `lingopulse_best_scores_${courseCode}`;
+    const langKey = (resolvedCourse.toLanguage || resolvedCourse.code).toLowerCase().trim();
+    const legacyCode = resolvedCourse.code.toLowerCase().trim();
+    const courseProgressKey = `lingopulse_completed_lessons_${langKey}`;
+    const bestScoresKey = `lingopulse_best_scores_${langKey}`;
 
-    const [completedLessons, bestScores] = await Promise.all([
+    const [completedByLang, completedByLegacy, scoresByLang, scoresByLegacy] = await Promise.all([
       StorageService.getJSON<string[]>(courseProgressKey, []),
+      legacyCode !== langKey ? StorageService.getJSON<string[]>(`lingopulse_completed_lessons_${legacyCode}`, []) : Promise.resolve([]),
       StorageService.getJSON<Record<string, number>>(bestScoresKey, {}),
+      legacyCode !== langKey ? StorageService.getJSON<Record<string, number>>(`lingopulse_best_scores_${legacyCode}`, {}) : Promise.resolve({}),
     ]);
+    const completedLessons = Array.from(new Set([...completedByLang, ...completedByLegacy]));
+    const bestScores: Record<string, number> = { ...scoresByLegacy, ...scoresByLang };
 
     let foundCurrent = false;
 
@@ -176,10 +186,12 @@ export const CurriculumService = {
   // 3. Get Specific Lesson and its Exercises
   async getLesson(
     lessonId: string,
-    preferredLanguage?: string
+    preferredLanguage?: string,
+    knownLanguage?: string
   ): Promise<{ lesson: StaticLesson; exercises: StaticExercise[]; course: StaticCourse } | null> {
     const activeLang = preferredLanguage || (await StorageService.getItem('lingopulse_active_target_lang')) || undefined;
-    return getStaticLessonById(lessonId, activeLang || undefined);
+    const activeKnown = knownLanguage || (await StorageService.getItem('lingopulse_active_known_lang')) || 'en';
+    return getStaticLessonById(lessonId, activeLang || undefined, activeKnown);
   },
 
   // 4. Validate Answer locally
@@ -197,7 +209,8 @@ export const CurriculumService = {
   }> {
     try {
       const activeLang = (await StorageService.getItem('lingopulse_active_target_lang')) || undefined;
-      const lessonData = getStaticLessonById(lessonId, activeLang);
+      const activeKnown = (await StorageService.getItem('lingopulse_active_known_lang')) || 'en';
+      const lessonData = getStaticLessonById(lessonId, activeLang, activeKnown);
       const exercise = lessonData?.exercises.find((e) => e.id === exerciseId) || fallbackExercise;
       if (!exercise) {
         const heartStat = await this.getHeartsStatus();
@@ -205,7 +218,7 @@ export const CurriculumService = {
           isCorrect: false,
           explanation: 'Exercise verification failed. Please try again.',
           heartsRemaining: heartStat.hearts,
-          maxHearts: MAX_HEARTS,
+          maxHearts: heartStat.maxHearts,
           nextHeartInSeconds: heartStat.nextHeartInSeconds,
         };
       }
@@ -248,15 +261,15 @@ export const CurriculumService = {
         isCorrect,
         explanation,
         heartsRemaining: heartStat.hearts,
-        maxHearts: MAX_HEARTS,
+        maxHearts: heartStat.maxHearts,
         nextHeartInSeconds: heartStat.nextHeartInSeconds,
       };
     } catch {
       return {
-        isCorrect: true,
-        explanation: 'Completed',
-        heartsRemaining: MAX_HEARTS,
-        maxHearts: MAX_HEARTS,
+        isCorrect: false,
+        explanation: 'Could not verify answer cleanly. Please try again.',
+        heartsRemaining: GUEST_MAX_HEARTS,
+        maxHearts: GUEST_MAX_HEARTS,
         nextHeartInSeconds: 0,
       };
     }
@@ -284,10 +297,11 @@ export const CurriculumService = {
     const requiresRepeat = !passed;
 
     const activeLang = (await StorageService.getItem('lingopulse_active_target_lang')) || undefined;
-    const lessonData = getStaticLessonById(lessonId, activeLang);
-    const courseCode = lessonData?.course.code?.toLowerCase().trim() || activeLang || 'default';
-    const courseProgressKey = `lingopulse_completed_lessons_${courseCode}`;
-    const bestScoresKey = `lingopulse_best_scores_${courseCode}`;
+    const activeKnown = (await StorageService.getItem('lingopulse_active_known_lang')) || 'en';
+    const lessonData = getStaticLessonById(lessonId, activeLang, activeKnown);
+    const langKey = (lessonData?.course.toLanguage || activeLang || 'default').toLowerCase().trim();
+    const courseProgressKey = `lingopulse_completed_lessons_${langKey}`;
+    const bestScoresKey = `lingopulse_best_scores_${langKey}`;
     const historyKey = `lingopulse_history_${lessonId}`;
 
     // 1. Best Score Tracking: NEVER overwrite a higher score with a lower one
@@ -340,7 +354,7 @@ export const CurriculumService = {
       cachedUser.totalXp = currentXp;
       cachedUser.currentStreak = streak;
       cachedUser.hearts = heartStat.hearts;
-      cachedUser.maxHearts = MAX_HEARTS;
+      cachedUser.maxHearts = heartStat.maxHearts;
       await StorageService.setUserCache(cachedUser);
     }
 
@@ -354,7 +368,7 @@ export const CurriculumService = {
       totalXp: currentXp,
       streak,
       hearts: heartStat.hearts,
-      maxHearts: MAX_HEARTS,
+      maxHearts: heartStat.maxHearts,
       nextHeartInSeconds: heartStat.nextHeartInSeconds,
     };
   },

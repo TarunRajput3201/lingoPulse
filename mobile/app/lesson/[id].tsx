@@ -22,6 +22,7 @@ import { HapticsService } from '../../src/services/hapticsService';
 import { CurriculumService } from '../../src/services/curriculumService';
 import { StorageService } from '../../src/services/storageService';
 import { ProgressiveLearningEngine } from '../../src/services/progressiveLearningEngine';
+import { t } from '../../src/utils/i18n';
 import {
   getCharacterForQuestion,
   getCharacterQuote,
@@ -170,8 +171,8 @@ export default function LessonScreen() {
       }
     }, 1500);
 
-    // 1. Instant load from local static curriculum with language context
-    CurriculumService.getLesson(id as string, user?.targetLanguage)
+    // 1. Instant load from local static curriculum with target + known language context
+    CurriculumService.getLesson(id as string, user?.targetLanguage, user?.nativeLanguage)
       .then((localData) => {
         if (!isMounted.current) return;
         clearTimeout(watchdogTimer);
@@ -197,8 +198,8 @@ export default function LessonScreen() {
             ).catch(() => {});
           }
         } else {
-          // Fallback: Resolve from active target language path
-          CurriculumService.getLearningPath(undefined, user?.targetLanguage)
+          // Fallback: Resolve from active target + known language path
+          CurriculumService.getLearningPath(undefined, user?.targetLanguage, user?.nativeLanguage)
             .then((pathData) => {
               if (!isMounted.current) return;
               if (pathData && pathData.course?.units?.[0]?.lessons?.[0]) {
@@ -240,7 +241,7 @@ export default function LessonScreen() {
         .catch(() => {})
         .finally(() => clearTimeout(timeoutId));
     }
-  }, [id, user?.targetLanguage]);
+  }, [id, user?.targetLanguage, user?.nativeLanguage]);
 
   // Robust target language resolution from active course, lesson ID prefix, or user profile
   const activeTargetLanguage = useMemo(() => {
@@ -931,7 +932,7 @@ export default function LessonScreen() {
             <View style={styles.feedbackInfo}>
               <View style={styles.feedbackTitleRow}>
                 <CheckCircle2 size={24} color={COLORS.primaryDark} strokeWidth={3} />
-                <Text style={styles.feedbackTitleCorrect}>Excellent! 🌟</Text>
+                <Text style={styles.feedbackTitleCorrect}>{t(user?.nativeLanguage, 'lesson.excellent')}</Text>
                 {consecutiveCombo >= 2 && (
                   <View style={styles.comboBadge}>
                     <Flame size={14} color={COLORS.orange} fill={COLORS.orange} />
@@ -939,7 +940,7 @@ export default function LessonScreen() {
                   </View>
                 )}
               </View>
-              <Text style={styles.feedbackSubCorrect}>You're doing great!</Text>
+              <Text style={styles.feedbackSubCorrect}>{t(user?.nativeLanguage, 'lesson.greatJob')}</Text>
               {feedback.explanation ? (
                 <Text style={styles.feedbackExplanation}>{feedback.explanation}</Text>
               ) : null}
@@ -953,7 +954,7 @@ export default function LessonScreen() {
             <View style={styles.feedbackInfo}>
               <View style={styles.feedbackTitleRow}>
                 <AlertCircle size={24} color={COLORS.accentDark} strokeWidth={3} />
-                <Text style={styles.feedbackTitleIncorrect}>Correct Solution:</Text>
+                <Text style={styles.feedbackTitleIncorrect}>{t(user?.nativeLanguage, 'lesson.correctSolution')}</Text>
               </View>
               <Text style={styles.feedbackCorrectAnswer}>{feedback.correctAnswer}</Text>
               {feedback.explanation ? (
@@ -967,8 +968,8 @@ export default function LessonScreen() {
               feedback.status === 'none'
                 ? submitting
                   ? 'Checking...'
-                  : 'Check'
-                : 'Continue'
+                  : t(user?.nativeLanguage, 'lesson.check')
+                : t(user?.nativeLanguage, 'lesson.continue')
             }
             variant={feedback.status === 'incorrect' ? 'accent' : 'primary'}
             onPress={feedback.status === 'none' ? handleCheckAnswer : handleContinue}
@@ -983,18 +984,18 @@ export default function LessonScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <CharacterView character="pip" pose="helper" size={80} roundMask={true} />
-            <Text style={styles.modalTitle}>Quit Current Session?</Text>
+            <Text style={styles.modalTitle}>{t(user?.nativeLanguage, 'lesson.quitTitle')}</Text>
             <Text style={styles.modalDesc}>
-              You will lose your in-progress answers if you quit now.
+              {t(user?.nativeLanguage, 'lesson.quitDesc')}
             </Text>
 
             <Button3D
-              title="Keep Learning"
+              title={t(user?.nativeLanguage, 'lesson.keepLearning')}
               onPress={() => setShowExitModal(false)}
               style={{ width: '100%', marginTop: 12 }}
             />
             <Button3D
-              title="Quit Session"
+              title={t(user?.nativeLanguage, 'lesson.quitSession')}
               variant="outline"
               onPress={() => {
                 SoundService.stopAll().catch(() => {});

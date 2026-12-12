@@ -100,13 +100,17 @@ for (const lang of ALL_LANGUAGES) {
   }
 }
 
-export function generateAllCourses(): Course[] {
-  return ALL_LANGUAGES.map((langDef) => CurriculumGenerator.generateCourse(langDef));
+export function generateAllCourses(knownLangCode?: string): Course[] {
+  const knownNorm = (knownLangCode || 'en').toLowerCase().trim().split('-')[0];
+  const knownDef = knownNorm !== 'en' ? ALL_LANGUAGE_DEFINITIONS[knownNorm] : undefined;
+  return ALL_LANGUAGES.map((langDef) => CurriculumGenerator.generateCourse(langDef, knownDef));
 }
 
-export function generateCourseByCode(code: string): Course | null {
+export function generateCourseByCode(code: string, knownLangCode?: string): Course | null {
   const norm = code.toLowerCase().trim();
   const langDef = ALL_LANGUAGE_DEFINITIONS[norm];
   if (!langDef) return null;
-  return CurriculumGenerator.generateCourse(langDef);
+  const knownNorm = (knownLangCode || 'en').toLowerCase().trim().split('-')[0];
+  const knownDef = knownNorm !== 'en' ? ALL_LANGUAGE_DEFINITIONS[knownNorm] : undefined;
+  return CurriculumGenerator.generateCourse(langDef, knownDef);
 }

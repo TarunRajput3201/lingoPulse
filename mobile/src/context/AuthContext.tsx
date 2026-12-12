@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { StorageService } from '../services/storageService';
 import { CurriculumService } from '../services/curriculumService';
+import { SoundService } from '../services/soundService';
+import { HapticsService } from '../services/hapticsService';
 import { ENDPOINTS } from '../constants/api';
 
 export interface UserProfile {
@@ -47,6 +49,7 @@ interface AuthContextType {
   refreshUser: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   updateUserLocally: (updater: (prev: UserProfile | null) => UserProfile | null) => void;
+  setKnownLanguage: (knownLanguage: string) => Promise<void>;
   syncHearts: () => Promise<void>;
 }
 
@@ -133,16 +136,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           savedUser.nextHeartInSeconds = 0;
         }
 
+        const storedKnown = await StorageService.getItem('lingopulse_active_known_lang');
+        if (storedKnown && (!savedUser.nativeLanguage || savedUser.nativeLanguage === 'en')) {
+          savedUser.nativeLanguage = storedKnown;
+        }
+        SoundService.setEnabled(savedUser.preferences?.soundEffects ?? true);
+        HapticsService.setEnabled(savedUser.preferences?.hapticFeedback ?? true);
+
         setUser(savedUser);
         setToken(savedToken || (savedUser.isGuest ? 'local-guest-token' : 'local-token'));
         await StorageService.setUserCache(savedUser);
       } else if (savedToken && !savedToken.startsWith('local-guest')) {
+        const storedKnown = await StorageService.getItem('lingopulse_active_known_lang');
         setToken(savedToken);
         const fallbackProfile = createLocalProfile('learner@lingopulse.local', 'Learner', 'learner', false);
+        if (storedKnown) fallbackProfile.nativeLanguage = storedKnown;
         setUser(fallbackProfile);
       } else {
         // Fresh install guest: 10 hearts
+        const storedKnown = await StorageService.getItem('lingopulse_active_known_lang');
         const guestProfile = createLocalProfile('guest@lingopulse.local', 'Guest Learner', 'guest', true);
+        if (storedKnown) guestProfile.nativeLanguage = storedKnown;
         setUser(guestProfile);
         setToken('local-guest-token');
         await StorageService.setUserCache(guestProfile);
@@ -392,9 +406,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const completeOnboarding = async (data: any) => {
+    const resolvedKnown = data.nativeLanguage || (await StorageService.getItem('lingopulse_active_known_lang')) || user?.nativeLanguage || 'en';
+    await StorageService.setItem('lingopulse_active_known_lang', resolvedKnown);
+    if (data.targetLanguage) {
+      await StorageService.setItem('lingopulse_active_target_lang', data.targetLanguage);
+    }
+
     if (user) {
       const updatedUser: UserProfile = {
         ...user,
+        nativeLanguage: resolvedKnown,
         targetLanguage: data.targetLanguage || user.targetLanguage,
         learningLevel: data.learningLevel || user.learningLevel,
         hasCompletedOnboarding: true,
@@ -416,7 +437,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify(data),
+          body: JSON.stringify({ ...data, nativeLanguage: resolvedKnown }),
+        });
+      } catch {}
+    }
+  };
+
+  const setKnownLanguage = async (knownLanguage: string) => {
+    const norm = (knownLanguage || 'en').toLowerCase().trim().split('-')[0] || 'en';
+    await StorageService.setItem('lingopulse_active_known_lang', norm);
+    setUser((prev) => {
+      if (!prev) return null;
+      const updated = { ...prev, nativeLanguage: norm };
+      StorageService.setUserCache(updated).catch(() => {});
+      return updated;
+    });
+    if (token && !token.startsWith('local-')) {
+      try {
+        await fetch(ENDPOINTS.PROFILE, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ nativeLanguage: norm }),
         });
       } catch {}
     }
@@ -473,6 +517,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         refreshUser,
         deleteAccount,
         updateUserLocally,
+        setKnownLanguage,
         syncHearts,
       }}
     >

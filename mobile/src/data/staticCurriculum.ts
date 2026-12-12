@@ -224,22 +224,23 @@ export {
 // ----------------------------------------------------------------------------
 // 3. Curriculum Helper Functions
 // ----------------------------------------------------------------------------
-export const getStaticCourses = (): StaticCourse[] => {
+export const getStaticCourses = (knownLanguage?: string): StaticCourse[] => {
   return getAllCourses();
 };
 
-export const getStaticCourseById = (courseId: string): StaticCourse | undefined => {
+export const getStaticCourseById = (courseId: string, knownLanguage?: string): StaticCourse | undefined => {
   if (!courseId) return undefined;
-  return getCourseById(courseId);
+  return getCourseById(courseId, knownLanguage);
 };
 
-export const getStaticCourseByLanguage = (targetLang?: string): StaticCourse | undefined => {
-  return getCourseByLanguage(targetLang);
+export const getStaticCourseByLanguage = (targetLang?: string, knownLanguage?: string): StaticCourse | undefined => {
+  return getCourseByLanguage(targetLang, knownLanguage);
 };
 
 export const getStaticLessonById = (
   lessonId: string,
-  preferredLanguage?: string
+  preferredLanguage?: string,
+  knownLanguage?: string
 ): { lesson: StaticLesson; exercises: StaticExercise[]; course: StaticCourse } | null => {
   if (!lessonId) return null;
 
@@ -256,7 +257,7 @@ export const getStaticLessonById = (
 
   // First pass: exact match on lesson.id or _id
   for (const lang of candidateLangs) {
-    const course = getCourseByLanguage(lang);
+    const course = getCourseByLanguage(lang, knownLanguage);
     if (!course) continue;
     for (const unit of course.units) {
       for (const lesson of unit.lessons) {
@@ -274,7 +275,7 @@ export const getStaticLessonById = (
   // Third pass: if lessonId is a MongoDB 24-char ObjectId or numeric index,
   // gracefully fallback to the first lesson of the target or default course
   const fallbackLang = preferredLanguage || 'es';
-  const fallbackCourse = getCourseByLanguage(fallbackLang) || getAllCourses()[0];
+  const fallbackCourse = getCourseByLanguage(fallbackLang, knownLanguage) || getAllCourses()[0];
   if (fallbackCourse && fallbackCourse.units?.[0]?.lessons?.[0]) {
     const fallbackLesson = fallbackCourse.units[0].lessons[0];
     return {

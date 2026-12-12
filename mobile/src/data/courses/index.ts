@@ -1,28 +1,30 @@
 import { generateCourseByCode, generateAllCourses, Course as GenCourse, FLAGSHIP_LANGUAGES } from '../curriculum';
 import type { StaticCourse } from '../staticCurriculum';
 
-// In-memory cache for lazy, on-demand course instantiation (saves ~32MB at startup)
+// In-memory cache for lazy, on-demand course instantiation (keyed by target + known language)
 const courseCache = new Map<string, StaticCourse>();
 
-export function getOrGenerateCourse(code: string): StaticCourse {
-  if (!code) return getOrGenerateCourse('es-en');
+export function getOrGenerateCourse(code: string, knownLang?: string): StaticCourse {
+  if (!code) return getOrGenerateCourse('es-en', knownLang);
   const norm = code.toLowerCase().trim().replace(/^course-/, '');
-  if (courseCache.has(norm)) {
-    return courseCache.get(norm)!;
+  const knownNorm = (knownLang || 'en').toLowerCase().trim().split('-')[0] || 'en';
+  const cacheKey = `${norm}::from::${knownNorm}`;
+  if (courseCache.has(cacheKey)) {
+    return courseCache.get(cacheKey)!;
   }
-  const generated = (generateCourseByCode(norm) as unknown) as StaticCourse;
+  const generated = (generateCourseByCode(norm, knownNorm) as unknown) as StaticCourse;
   if (generated) {
-    courseCache.set(norm, generated);
-    courseCache.set(`course-${norm}`, generated);
-    courseCache.set(generated.code.toLowerCase(), generated);
-    courseCache.set(generated.toLanguage.toLowerCase(), generated);
-    if (generated.id) courseCache.set(generated.id.toLowerCase(), generated);
-    if (generated._id) courseCache.set(generated._id.toLowerCase(), generated);
+    courseCache.set(cacheKey, generated);
+    courseCache.set(`course-${cacheKey}`, generated);
+    courseCache.set(`${generated.code.toLowerCase()}::from::${knownNorm}`, generated);
+    courseCache.set(`${generated.toLanguage.toLowerCase()}::from::${knownNorm}`, generated);
+    if (generated.id) courseCache.set(`${generated.id.toLowerCase()}::from::${knownNorm}`, generated);
+    if (generated._id) courseCache.set(`${generated._id.toLowerCase()}::from::${knownNorm}`, generated);
     return generated;
   }
   // Fallback to Spanish if specific code not found
   if (norm !== 'es' && norm !== 'es-en') {
-    return getOrGenerateCourse('es-en');
+    return getOrGenerateCourse('es-en', knownNorm);
   }
   throw new Error(`Failed to generate course for code: ${code}`);
 }
@@ -110,21 +112,21 @@ export function getAllCourses(): StaticCourse[] {
 
 export const ALL_COURSES: StaticCourse[] = [];
 
-export const getCourseByCode = (code: string): StaticCourse | undefined => {
+export const getCourseByCode = (code: string, knownLang?: string): StaticCourse | undefined => {
   if (!code) return undefined;
-  return getOrGenerateCourse(code);
+  return getOrGenerateCourse(code, knownLang);
 };
 
-export const getCourseByLanguage = (targetLang?: string): StaticCourse | undefined => {
+export const getCourseByLanguage = (targetLang?: string, knownLang?: string): StaticCourse | undefined => {
   if (!targetLang) return undefined;
   const lang = targetLang.toLowerCase().trim();
-  return getOrGenerateCourse(lang);
+  return getOrGenerateCourse(lang, knownLang);
 };
 
-export const getCourseById = (courseId: string): StaticCourse | undefined => {
+export const getCourseById = (courseId: string, knownLang?: string): StaticCourse | undefined => {
   if (!courseId) return undefined;
   const norm = courseId.toLowerCase().trim().replace(/^course-/, '');
-  return getOrGenerateCourse(norm);
+  return getOrGenerateCourse(norm, knownLang);
 };
 
 export interface SupportedLanguageMeta {

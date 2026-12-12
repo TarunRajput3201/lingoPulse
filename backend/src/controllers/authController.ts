@@ -179,10 +179,11 @@ export const getProfile = async (req: AuthenticatedRequest, res: Response): Prom
 
 export const updateProfile = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
-  const { displayName, avatarUrl, targetLanguage, learningLevel, preferences } = req.body;
+  const { displayName, avatarUrl, nativeLanguage, targetLanguage, learningLevel, preferences } = req.body;
 
   if (displayName) user.displayName = displayName.trim();
   if (avatarUrl !== undefined) user.avatarUrl = avatarUrl;
+  if (nativeLanguage) user.nativeLanguage = nativeLanguage;
   if (targetLanguage) user.targetLanguage = targetLanguage;
   if (learningLevel) user.learningLevel = learningLevel;
 
@@ -199,8 +200,9 @@ export const updateProfile = async (req: AuthenticatedRequest, res: Response): P
 
 export const completeOnboarding = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const user = req.user!;
-  const { targetLanguage, learningLevel, dailyGoalMinutes, reminderTime } = req.body;
+  const { nativeLanguage, targetLanguage, learningLevel, dailyGoalMinutes, reminderTime } = req.body;
 
+  if (nativeLanguage) user.nativeLanguage = nativeLanguage;
   if (targetLanguage) user.targetLanguage = targetLanguage;
   if (learningLevel) user.learningLevel = learningLevel;
   if (dailyGoalMinutes) user.preferences.dailyGoalMinutes = dailyGoalMinutes;

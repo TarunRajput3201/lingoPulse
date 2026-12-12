@@ -151,15 +151,19 @@ test.describe('LingoPulse Complete Mobile App E2E Flows (Zero-Guessing Real Brow
       Pip: /Habit & Cheer Bot/i,
     };
 
+    const previewDir = 'C:/Users/uietc/.gemini/antigravity/brain/54983ffd-4da1-45ae-95ba-85c91eb859fa/scratch';
+    if (!fs.existsSync(previewDir)) fs.mkdirSync(previewDir, { recursive: true });
+
     for (const [name, roleRegex] of Object.entries(expectedRoles)) {
       await page.getByText(name, { exact: true }).first().click();
-      await page.waitForTimeout(500);
+      await page.waitForTimeout(700);
       await expect(page.getByText(roleRegex).first()).toBeVisible();
       const canvas = page.locator('canvas').last();
       await expect(canvas).toBeVisible();
       const box = await canvas.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.width).toBeGreaterThanOrEqual(130);
+      await canvas.screenshot({ path: path.join(previewDir, `sculpted_3d_${name.toLowerCase()}.png`) });
     }
 
     expect(pageErrors).toEqual([]);
@@ -387,15 +391,23 @@ test.describe('LingoPulse Complete Mobile App E2E Flows (Zero-Guessing Real Brow
 
     await page.goto(`${BASE_URL}/onboarding`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(700);
-    await expect(page.getByText('Choose Your Language')).toBeVisible();
+    await expect(page.getByText(/Step 1 of 4/i)).toBeVisible();
+    await expect(page.getByText('Which Language Do You Know?')).toBeVisible();
+    await page.getByText('Hindi').first().click();
+    await page.waitForTimeout(300);
+    await expect(page.getByText('आप कौन सी भाषा जानते हैं?')).toBeVisible();
+    await page.getByText(/आगे बढ़ें/i).first().click();
+    await page.waitForTimeout(400);
+    await expect(page.getByText(/Step 2 of 4/i)).toBeVisible();
+    await expect(page.getByText('आप कौन सी भाषा सीखना चाहते हैं?')).toBeVisible();
     await page.getByText('French').first().click();
-    await page.getByText(/Start Learning/i).first().click();
+    await page.getByText(/सीखना शुरू करें/i).first().click();
     await page.waitForTimeout(400);
-    await expect(page.getByText(/Step 2 of 3/i)).toBeVisible();
-    await page.getByText(/Next Step/i).first().click();
+    await expect(page.getByText(/Step 3 of 4/i)).toBeVisible();
+    await page.getByText(/अगला चरण/i).first().click();
     await page.waitForTimeout(400);
-    await expect(page.getByText(/Step 3 of 3/i)).toBeVisible();
-    await expect(page.getByText(/Complete & Begin/i).first()).toBeVisible();
+    await expect(page.getByText(/Step 4 of 4/i)).toBeVisible();
+    await expect(page.getByText(/पूरा करें और शुरू करें/i).first()).toBeVisible();
 
     expect(pageErrors).toEqual([]);
   });
@@ -441,6 +453,52 @@ test.describe('LingoPulse Complete Mobile App E2E Flows (Zero-Guessing Real Brow
 
     // Heart recovered back to 10!
     await expect(page.locator('[aria-label*="10 of 10 hearts"]:visible').first()).toBeVisible();
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('FLOW-07: Known-Language Adaptation (Hindi -> French Lesson) & Unit Guidebook Modal', async ({ page }) => {
+    const { pageErrors } = await attachErrorCollectors(page);
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(1000);
+
+    // 1. Open Known Language modal from Home and choose Hindi
+    await page.getByRole('button', { name: 'Select known language' }).first().click();
+    await page.waitForTimeout(400);
+    await page.getByRole('radio', { name: 'Select known language Hindi' }).click();
+    await page.waitForTimeout(700);
+
+    // Home UI banner updates to Hindi
+    await expect(page.getByText(/मेरी भाषा.*Hindi/i).first()).toBeVisible();
+    await expect(page.getByText(/वापसी पर स्वागत है/i).first()).toBeVisible();
+
+    // 2. Switch target course to French via Courses tab
+    await page.getByText('Courses', { exact: true }).last().click();
+    await page.waitForTimeout(600);
+    await expect(page.getByText(/मैं पहले से जानता हूँ:/i)).toBeVisible();
+    await page.getByText('French Academy', { exact: true }).first().click();
+    await page.waitForTimeout(1000);
+
+    // 3. Open Unit 1 Guidebook and verify French target + Hindi translation appear together
+    await page.getByRole('button', { name: 'Open Unit 1 guidebook' }).first().click();
+    await page.waitForTimeout(500);
+    await expect(page.getByText('UNIT 1 GUIDEBOOK')).toBeVisible();
+    await expect(page.getByText('Bonjour', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/नमस्ते/).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Close guidebook' }).click();
+    await page.waitForTimeout(400);
+
+    // 4. Launch Lesson 1 -> verify Exercise Q1 uses Hindi prompt ("नमस्ते" -> "Bonjour")
+    await page.getByRole('button', { name: 'Start next lesson' }).first().click();
+    await page.waitForTimeout(700);
+    await page.getByText(/Let's Go/i).first().click();
+    await page.waitForTimeout(1200);
+    await expect(page.getByText(/नमस्ते.*French शब्द चुनें/i)).toBeVisible();
+    await page.getByText('Bonjour', { exact: true }).first().click();
+    await page.getByText(/^जांचें$/).first().click();
+    await page.waitForTimeout(500);
+    await expect(page.getByText(/शाबाश!/i).first()).toBeVisible();
+
     expect(pageErrors).toEqual([]);
   });
 });

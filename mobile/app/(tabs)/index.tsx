@@ -7,7 +7,8 @@ import {
   Pressable,
   RefreshControl,
   ActivityIndicator,
-  Platform,
+  Modal,
+  ScrollView,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import {
@@ -24,22 +25,29 @@ import {
   Mic,
   Clock,
   Play,
+  Languages,
+  Volume2,
+  X,
 } from 'lucide-react-native';
 import { COLORS, RADII, SHADOWS, TYPOGRAPHY, LAYOUT } from '../../src/constants/theme';
 import { HeaderBar } from '../../src/components/HeaderBar';
 import { Button3D } from '../../src/components/Button3D';
 import { CharacterView } from '../../src/components/character/CharacterView';
 import { CharacterIntroModal } from '../../src/components/character/CharacterIntroModal';
+import { KnownLanguagePickerModal } from '../../src/components/KnownLanguagePickerModal';
 import { getCharacterQuote } from '../../src/components/character/Character3DRegistry';
 import { useAuth } from '../../src/context/AuthContext';
 import { ENDPOINTS } from '../../src/constants/api';
 import { HapticsService } from '../../src/services/hapticsService';
+import { SoundService } from '../../src/services/soundService';
 import { CurriculumService } from '../../src/services/curriculumService';
 import { LearningPathSkeleton } from '../../src/components/skeletons/LearningPathSkeleton';
+import { ALL_LANGUAGE_DEFINITIONS } from '../../src/data/curriculum';
+import { getKnownLanguageMeta, t, COMMON_CONCEPT_TRANSLATIONS } from '../../src/utils/i18n';
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { user, token, isLoading } = useAuth();
+  const { user, token, isLoading, setKnownLanguage } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -47,6 +55,9 @@ export default function HomeScreen() {
   const [units, setUnits] = useState<any[]>([]);
   const [currentLessonId, setCurrentLessonId] = useState<string | null>(null);
   const [selectedLessonModal, setSelectedLessonModal] = useState<any | null>(null);
+  const [showKnownModal, setShowKnownModal] = useState(false);
+  const [guidebookUnit, setGuidebookUnit] = useState<any | null>(null);
+  const [lockedNotice, setLockedNotice] = useState<string | null>(null);
   const lastRemoteSyncRef = useRef<number>(0);
 
   // If learner is not logged in, redirect to login
@@ -66,8 +77,12 @@ export default function HomeScreen() {
 
   const loadLearningPath = async (forceRemote: boolean = false) => {
     try {
-      // 1. Instant load from local static curriculum (instant < 1ms)
-      const localData = await CurriculumService.getLearningPath(undefined, user?.targetLanguage);
+      // 1. Instant load from local static curriculum shaped by known + target language
+      const localData = await CurriculumService.getLearningPath(
+        undefined,
+        user?.targetLanguage,
+        user?.nativeLanguage
+      );
       setCourseData(localData.course);
       setUnits(localData.units);
 
@@ -141,12 +156,12 @@ export default function HomeScreen() {
 
   useEffect(() => {
     loadLearningPath();
-  }, [token, user?.targetLanguage]);
+  }, [token, user?.targetLanguage, user?.nativeLanguage]);
 
   useFocusEffect(
     React.useCallback(() => {
       loadLearningPath();
-    }, [user?.targetLanguage, token])
+    }, [user?.targetLanguage, user?.nativeLanguage, token])
   );
 
   const onRefresh = () => {
@@ -157,10 +172,24 @@ export default function HomeScreen() {
   const handleLessonNodePress = (lesson: any, unit: any) => {
     if (!lesson.isUnlocked && !lesson.isCompleted) {
       HapticsService.error();
+      setLockedNotice(`Complete the previous step in Unit ${unit.unitNumber} with 50%+ score to unlock "${lesson.title}".`);
+      setTimeout(() => setLockedNotice(null), 3200);
       return;
     }
+    setLockedNotice(null);
     HapticsService.lightTap();
     setSelectedLessonModal({ ...lesson, unitTitle: unit.title, unitNumber: unit.unitNumber });
+  };
+
+  const handleSkillPress = (preferredStep: number) => {
+    HapticsService.lightTap();
+    if (!activeUnit) return;
+    const matched =
+      activeUnit.lessons?.find((l: any) => l.lessonNumber === preferredStep && (l.isUnlocked || l.isCompleted)) ||
+      activeLesson;
+    if (matched) {
+      handleLessonNodePress(matched, activeUnit);
+    }
   };
 
   const handleStartLesson = (lessonId: string) => {
@@ -181,19 +210,15 @@ export default function HomeScreen() {
     return <LearningPathSkeleton />;
   }
 
-  const targetLang = user?.targetLanguage || 'fr';
-  const languageName =
-    targetLang === 'fr'
-      ? 'French'
-      : targetLang === 'es'
-      ? 'Spanish'
-      : targetLang === 'de'
-      ? 'German'
-      : targetLang === 'it'
-      ? 'Italian'
-      : targetLang === 'ja'
-      ? 'Japanese'
-      : 'Language';
+  const targetLang = user?.targetLanguage || 'es';
+  const knownLang = user?.nativeLanguage || 'en';
+  const knownMeta = getKnownLanguageMeta(knownLang);
+  const targetLangMeta = getKnownLanguageMeta(targetLang);
+  const languageName = targetLangMeta.name || 'Language';
+
+  const completedCount = allLessons.filter((l) => l.isCompleted).length;
+  const totalCount = allLessons.length || 250;
+  const courseProgressPercent = Math.min(100, Math.round((completedCount / totalCount) * 100));
 
   const renderHeader = () => (
     <>
@@ -208,14 +233,14 @@ export default function HomeScreen() {
             environmentType="classroom"
             roundMask={false}
             interactive={true}
-            targetLanguage={user?.targetLanguage || 'fr'}
+            targetLanguage={targetLang}
           />
           <View style={{ marginLeft: 12, flex: 1 }}>
             <Text style={styles.learnerTitle}>
-              Welcome back, {user?.displayName || 'Learner'}! ✨
+              {t(knownLang, 'home.welcome', { name: user?.displayName || 'Learner' })} ✨
             </Text>
             <Text style={styles.learnerSubtitle} numberOfLines={2}>
-              {getCharacterQuote('maya', 'intro', user?.targetLanguage || 'fr')}
+              {getCharacterQuote('maya', 'intro', targetLang)}
             </Text>
             <View style={styles.streakBadgeRow}>
               <Flame size={16} color={COLORS.orange} fill={COLORS.orange} />
@@ -227,77 +252,135 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      {/* 2. Level Progress Card (Screen 5) */}
+      {/* Known Language -> Learning Language Interactive Pair Bar */}
+      <View style={styles.langPairBar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Select known language"
+          onPress={() => {
+            HapticsService.lightTap();
+            setShowKnownModal(true);
+          }}
+          style={styles.langPairBtn}
+        >
+          <Languages size={15} color={COLORS.secondaryDark} />
+          <Text style={styles.langPairText}>
+            {t(knownLang, 'home.iSpeak')}: {knownMeta.flag} {knownMeta.name} ▾
+          </Text>
+        </Pressable>
+
+        <Text style={styles.langPairArrow}>→</Text>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Switch course language"
+          onPress={() => {
+            HapticsService.lightTap();
+            router.push('/(tabs)/courses');
+          }}
+          style={[styles.langPairBtn, { backgroundColor: '#F0FDF4', borderColor: '#86EFAC' }]}
+        >
+          <Text style={[styles.langPairText, { color: COLORS.primaryDark }]}>
+            {t(knownLang, 'home.learning')}: {targetLangMeta.flag} {targetLangMeta.name} ▾
+          </Text>
+        </Pressable>
+      </View>
+
+      {lockedNotice ? (
+        <View style={styles.lockedToast}>
+          <Lock size={15} color={COLORS.accentDark} />
+          <Text style={styles.lockedToastText}>{lockedNotice}</Text>
+        </View>
+      ) : null}
+
+      {/* 2. Level Progress Card (Real Computed Progress) */}
       <View style={styles.levelCard}>
         <View style={styles.levelCardHeader}>
           <View style={styles.levelIconWrapper}>
             <Trophy size={20} color={COLORS.gold} />
           </View>
           <View style={{ flex: 1, marginLeft: 12 }}>
-            <Text style={styles.levelLabel}>Your Level</Text>
+            <Text style={styles.levelLabel}>{t(knownLang, 'home.yourLevel')}</Text>
             <Text style={styles.levelValue}>
               {user?.learningLevel === 'intermediate'
                 ? 'B1 Intermediate'
                 : user?.learningLevel === 'elementary'
                 ? 'A2 Elementary'
-                : 'A2 Beginner'}
+                : 'A1 Beginner'}{' '}
+              • {completedCount}/{totalCount} lessons
             </Text>
           </View>
-          <Text style={styles.levelPercentText}>60%</Text>
+          <Text style={styles.levelPercentText}>{courseProgressPercent}%</Text>
         </View>
 
         <View style={styles.levelBarBackground}>
-          <View style={[styles.levelBarFill, { width: '60%' }]} />
+          <View style={[styles.levelBarFill, { width: `${Math.max(4, courseProgressPercent)}%` }]} />
         </View>
       </View>
 
-      {/* 3. Your Skills Row (Screen 5) */}
+      {/* 3. Interactive Your Skills Row */}
       <View style={styles.skillsSection}>
-        <Text style={styles.sectionHeaderTitle}>Your Skills</Text>
+        <Text style={styles.sectionHeaderTitle}>{t(knownLang, 'home.yourSkills')}</Text>
         <View style={styles.skillsRow}>
-          {/* Vocabulary */}
-          <View style={styles.skillItem}>
+          <Pressable
+            onPress={() => handleSkillPress(1)}
+            accessibilityRole="button"
+            accessibilityLabel="Practice Vocabulary"
+            style={styles.skillItem}
+          >
             <View style={[styles.skillIconCircle, { backgroundColor: '#FFEDD5', borderColor: '#FDBA74', borderBottomColor: '#EA580C' }]}>
               <BookMarked size={22} color="#EA580C" />
             </View>
-            <Text style={styles.skillLabel}>Vocabulary</Text>
-          </View>
+            <Text style={styles.skillLabel}>{t(knownLang, 'home.skillVocab')}</Text>
+          </Pressable>
 
-          {/* Grammar */}
-          <View style={styles.skillItem}>
+          <Pressable
+            onPress={() => handleSkillPress(4)}
+            accessibilityRole="button"
+            accessibilityLabel="Practice Grammar"
+            style={styles.skillItem}
+          >
             <View style={[styles.skillIconCircle, { backgroundColor: '#DCFCE7', borderColor: '#86EFAC', borderBottomColor: '#16A34A' }]}>
               <FileText size={22} color="#16A34A" />
             </View>
-            <Text style={styles.skillLabel}>Grammar</Text>
-          </View>
+            <Text style={styles.skillLabel}>{t(knownLang, 'home.skillGrammar')}</Text>
+          </Pressable>
 
-          {/* Listening */}
-          <View style={styles.skillItem}>
+          <Pressable
+            onPress={() => handleSkillPress(2)}
+            accessibilityRole="button"
+            accessibilityLabel="Practice Listening"
+            style={styles.skillItem}
+          >
             <View style={[styles.skillIconCircle, { backgroundColor: '#E0F2FE', borderColor: '#7DD3FC', borderBottomColor: '#0284C7' }]}>
               <Headphones size={22} color="#0284C7" />
             </View>
-            <Text style={styles.skillLabel}>Listening</Text>
-          </View>
+            <Text style={styles.skillLabel}>{t(knownLang, 'home.skillListening')}</Text>
+          </Pressable>
 
-          {/* Speaking */}
-          <View style={styles.skillItem}>
+          <Pressable
+            onPress={() => handleSkillPress(3)}
+            accessibilityRole="button"
+            accessibilityLabel="Practice Speaking"
+            style={styles.skillItem}
+          >
             <View style={[styles.skillIconCircle, { backgroundColor: '#FFE4E6', borderColor: '#FDA4AF', borderBottomColor: '#E11D48' }]}>
               <Mic size={22} color="#E11D48" />
             </View>
-            <Text style={styles.skillLabel}>Speaking</Text>
-          </View>
+            <Text style={styles.skillLabel}>{t(knownLang, 'home.skillSpeaking')}</Text>
+          </Pressable>
         </View>
       </View>
 
-      {/* 4. Next Lesson Banner (Screen 5) */}
+      {/* 4. Next Lesson Banner */}
       {activeLesson && (
         <View style={styles.nextLessonBanner}>
           <View style={styles.nextLessonThumbnail}>
-            <Text style={{ fontSize: 32 }}>{courseData?.flagIcon || '🗼'}</Text>
+            <Text style={{ fontSize: 32 }}>{courseData?.flagIcon || targetLangMeta.flag}</Text>
           </View>
 
           <View style={styles.nextLessonInfo}>
-            <Text style={styles.nextLessonTag}>Next Lesson</Text>
+            <Text style={styles.nextLessonTag}>{t(knownLang, 'home.nextLesson')}</Text>
             <Text style={styles.nextLessonTitle} numberOfLines={1}>
               {activeLesson.title}
             </Text>
@@ -313,7 +396,7 @@ export default function HomeScreen() {
             accessibilityRole="button"
             accessibilityLabel="Start next lesson"
           >
-            <Text style={styles.nextLessonButtonText}>Start →</Text>
+            <Text style={styles.nextLessonButtonText}>{t(knownLang, 'home.startBtn')}</Text>
           </Pressable>
         </View>
       )}
@@ -342,9 +425,17 @@ export default function HomeScreen() {
           <Text style={styles.unitBannerDesc}>{unit.description}</Text>
         </View>
 
-        <View style={styles.guidebookButton}>
+        <Pressable
+          onPress={() => {
+            HapticsService.lightTap();
+            setGuidebookUnit(unit);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Open Unit ${unit.unitNumber} guidebook`}
+          style={styles.guidebookButton}
+        >
           <BookOpen size={20} color={COLORS.white} />
-        </View>
+        </Pressable>
       </View>
 
       {/* Stepping-Stone Path */}
@@ -484,6 +575,101 @@ export default function HomeScreen() {
         targetLanguage={targetLang}
         languageName={languageName}
       />
+
+      {/* Known Language Selector Modal */}
+      <KnownLanguagePickerModal
+        visible={showKnownModal}
+        currentKnownLang={knownLang}
+        onSelect={(code) => {
+          setKnownLanguage(code);
+        }}
+        onClose={() => setShowKnownModal(false)}
+      />
+
+      {/* Interactive Unit Guidebook Modal */}
+      <Modal
+        visible={Boolean(guidebookUnit)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setGuidebookUnit(null)}
+      >
+        <View style={styles.guideOverlay}>
+          <View style={styles.guideSheet}>
+            <View style={styles.guideHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.guideBadge}>
+                  UNIT {guidebookUnit?.unitNumber || 1} GUIDEBOOK
+                </Text>
+                <Text style={styles.guideTitle}>{guidebookUnit?.title || 'Unit Phrases'}</Text>
+              </View>
+              <Pressable
+                onPress={() => setGuidebookUnit(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Close guidebook"
+                style={styles.guideCloseBtn}
+              >
+                <X size={20} color={COLORS.grayText} />
+              </Pressable>
+            </View>
+
+            <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ gap: 10 }}>
+              {(() => {
+                const langDef = ALL_LANGUAGE_DEFINITIONS[targetLang.toLowerCase()];
+                const knownDef = ALL_LANGUAGE_DEFINITIONS[knownLang.toLowerCase()];
+                const items = langDef?.units?.[guidebookUnit?.unitNumber || 1] || [];
+                const culturalTip = langDef?.culturalTips?.[guidebookUnit?.unitNumber || 1];
+
+                return (
+                  <>
+                    {culturalTip ? (
+                      <View style={styles.guideTipCard}>
+                        <Sparkles size={16} color={COLORS.goldDark} />
+                        <Text style={styles.guideTipText}>{culturalTip}</Text>
+                      </View>
+                    ) : null}
+
+                    {items.map((item, idx) => {
+                      const conceptKey = (targetLang === 'en' ? item.target : item.english).toLowerCase().replace(/[?!.]/g, '').trim();
+                      const knownMatch = knownDef?.units?.[guidebookUnit?.unitNumber || 1]?.find(
+                        (k) => (knownLang === 'en' ? k.target : k.english).toLowerCase().replace(/[?!.]/g, '').trim() === conceptKey
+                      );
+                      const knownMeaning =
+                        knownLang === 'en'
+                          ? targetLang === 'en'
+                            ? item.target
+                            : item.english
+                          : knownMatch?.target ||
+                            COMMON_CONCEPT_TRANSLATIONS[knownLang]?.[conceptKey] ||
+                            item.english;
+
+                      return (
+                        <Pressable
+                          key={`gb-${idx}`}
+                          onPress={() => SoundService.speak(item.target, { lang: targetLang }).catch(() => {})}
+                          style={styles.guideWordRow}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.guideTargetWord}>{item.target}</Text>
+                            {item.phonetic ? (
+                              <Text style={styles.guidePhonetic}>[{item.phonetic}]</Text>
+                            ) : null}
+                            <Text style={styles.guideKnownWord}>
+                              {knownMeta.flag} {knownMeaning}
+                            </Text>
+                          </View>
+                          <View style={styles.guideSpeakBtn}>
+                            <Volume2 size={18} color={COLORS.secondaryDark} />
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </>
+                );
+              })()}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -924,5 +1110,149 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.charcoal,
     marginTop: 8,
+  },
+  langPairBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: 16,
+    marginTop: 12,
+    gap: 8,
+  },
+  langPairBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 14,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1.5,
+    borderColor: '#93C5FD',
+  },
+  langPairText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.secondaryDark,
+  },
+  langPairArrow: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: COLORS.grayText,
+  },
+  lockedToast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1.5,
+    borderColor: '#FCA5A5',
+  },
+  lockedToastText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.accentDark,
+  },
+  guideOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 18,
+  },
+  guideSheet: {
+    width: '100%',
+    maxWidth: 460,
+    backgroundColor: COLORS.white,
+    borderRadius: 24,
+    padding: 18,
+    borderWidth: 2,
+    borderColor: COLORS.grayBorder,
+  },
+  guideHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  guideBadge: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: COLORS.primaryDark,
+    letterSpacing: 0.6,
+  },
+  guideTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: COLORS.charcoal,
+    marginTop: 2,
+  },
+  guideCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COLORS.surfaceSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  guideTipCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: '#FEFCE8',
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1.5,
+    borderColor: '#FDE047',
+  },
+  guideTipText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.charcoal,
+    lineHeight: 18,
+  },
+  guideWordRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1.5,
+    borderColor: COLORS.grayBorder,
+  },
+  guideTargetWord: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: COLORS.charcoal,
+  },
+  guidePhonetic: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.secondaryDark,
+    marginTop: 1,
+  },
+  guideKnownWord: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.grayText,
+    marginTop: 3,
+  },
+  guideSpeakBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: COLORS.secondaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 10,
   },
 });

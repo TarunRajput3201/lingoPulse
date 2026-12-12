@@ -10,10 +10,11 @@ import {
   Pressable,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Flame, Diamond, Award, Settings, LogOut, Trash2, Globe, CheckCircle2, Heart, Volume2, Smartphone, Bell, Sparkles } from 'lucide-react-native';
+import { Flame, Diamond, Award, Settings, LogOut, Trash2, Globe, CheckCircle2, Heart, Volume2, Smartphone, Bell, Sparkles, Languages, ChevronRight } from 'lucide-react-native';
 import { COLORS, RADII, TYPOGRAPHY, LAYOUT } from '../../src/constants/theme';
 import { HeaderBar } from '../../src/components/HeaderBar';
 import { Button3D } from '../../src/components/Button3D';
+import { KnownLanguagePickerModal } from '../../src/components/KnownLanguagePickerModal';
 import { CharacterView } from '../../src/components/character/CharacterView';
 import {
   CharacterId,
@@ -25,14 +26,16 @@ import { useAuth } from '../../src/context/AuthContext';
 import { ENDPOINTS } from '../../src/constants/api';
 import { HapticsService } from '../../src/services/hapticsService';
 import { CurriculumService } from '../../src/services/curriculumService';
+import { getKnownLanguageMeta } from '../../src/utils/i18n';
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { user, token, logout, deleteAccount, updateUserLocally } = useAuth();
+  const { user, token, logout, deleteAccount, updateUserLocally, setKnownLanguage } = useAuth();
 
   const [achievements, setAchievements] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedCompanion, setSelectedCompanion] = useState<CharacterId>('maya');
+  const [showKnownModal, setShowKnownModal] = useState(false);
 
   // Preference switches initialized from user profile (BUG-008 Fix)
   const [soundEnabled, setSoundEnabled] = useState(user?.preferences?.soundEffects ?? true);
@@ -70,8 +73,14 @@ export default function ProfileScreen() {
 
   // Persistent preference updater
   const handleTogglePreference = async (key: 'soundEffects' | 'hapticFeedback' | 'dailyReminder', value: boolean) => {
-    if (key === 'soundEffects') setSoundEnabled(value);
-    if (key === 'hapticFeedback') setHapticsEnabled(value);
+    if (key === 'soundEffects') {
+      setSoundEnabled(value);
+      SoundService.setEnabled(value);
+    }
+    if (key === 'hapticFeedback') {
+      setHapticsEnabled(value);
+      HapticsService.setEnabled(value);
+    }
     if (key === 'dailyReminder') setRemindersEnabled(value);
 
     HapticsService.lightTap();
@@ -207,10 +216,20 @@ export default function ProfileScreen() {
             })}
           </View>
 
-          <View style={styles.langPill}>
+          <Pressable
+            onPress={() => {
+              HapticsService.lightTap();
+              setShowKnownModal(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Change known language"
+            style={styles.langPill}
+          >
             <Globe size={14} color={COLORS.secondaryDark} />
-            <Text style={styles.langPillText}>Learning {targetLang}</Text>
-          </View>
+            <Text style={styles.langPillText}>
+              Know: {getKnownLanguageMeta(user?.nativeLanguage).flag} {getKnownLanguageMeta(user?.nativeLanguage).name} → Learning {targetLang}
+            </Text>
+          </Pressable>
         </View>
 
         {/* Stats Grid - 4 core metrics */}
@@ -306,6 +325,29 @@ export default function ProfileScreen() {
         </View>
 
         <View style={styles.preferencesCard}>
+          <Pressable
+            onPress={() => {
+              HapticsService.lightTap();
+              setShowKnownModal(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Change known language in preferences"
+            style={styles.preferenceRow}
+          >
+            <View style={styles.prefLeft}>
+              <View style={[styles.prefIconCircle, { backgroundColor: '#EDE9FE' }]}>
+                <Languages size={18} color={COLORS.purpleDark} />
+              </View>
+              <View>
+                <Text style={styles.preferenceText}>Known Language (UI & Hints)</Text>
+                <Text style={styles.preferenceSub}>
+                  {getKnownLanguageMeta(user?.nativeLanguage).flag} {getKnownLanguageMeta(user?.nativeLanguage).name} ({getKnownLanguageMeta(user?.nativeLanguage).nativeName})
+                </Text>
+              </View>
+            </View>
+            <ChevronRight size={18} color={COLORS.grayText} />
+          </Pressable>
+
           <View style={styles.preferenceRow}>
             <View style={styles.prefLeft}>
               <View style={[styles.prefIconCircle, { backgroundColor: '#DCFCE7' }]}>
@@ -378,6 +420,13 @@ export default function ProfileScreen() {
           />
         </View>
       </ScrollView>
+
+      <KnownLanguagePickerModal
+        visible={showKnownModal}
+        currentKnownLang={user?.nativeLanguage || 'en'}
+        onSelect={(code) => setKnownLanguage(code)}
+        onClose={() => setShowKnownModal(false)}
+      />
     </View>
   );
 }

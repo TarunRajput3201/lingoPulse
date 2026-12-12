@@ -8,10 +8,99 @@ import {
   MatchingPair,
 } from './types';
 import { UNIT_THEMES } from './unitThemes';
+import {
+  t,
+  getKnownLanguageMeta,
+  normalizeLangCode,
+  COMMON_CONCEPT_TRANSLATIONS,
+} from '../../utils/i18n';
+
+interface KnownMeaningEntry {
+  word: string;
+  sentence: string;
+}
+
+function normConcept(text?: string): string {
+  return (text || '')
+    .toLowerCase()
+    .replace(/[¿?¡!.,;:'"()\[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 export class CurriculumGenerator {
-  public static generateCourse(langDef: LanguageDefinition): Course {
-    const courseId = `course-${langDef.code}`;
+  private static buildKnownMap(
+    knownLangDef?: LanguageDefinition
+  ): Map<string, KnownMeaningEntry> {
+    const map = new Map<string, KnownMeaningEntry>();
+    if (!knownLangDef) return map;
+    const isEngModule = knownLangDef.toLanguage.toLowerCase() === 'en';
+    for (const unitKey of Object.keys(knownLangDef.units)) {
+      const items = knownLangDef.units[Number(unitKey)] || [];
+      for (const item of items) {
+        const conceptKey = normConcept(isEngModule ? item.target : item.english);
+        if (conceptKey && !map.has(conceptKey)) {
+          map.set(conceptKey, {
+            word: item.target,
+            sentence: item.exampleSentenceTarget || item.target,
+          });
+        }
+      }
+    }
+    return map;
+  }
+
+  private static resolveMeaning(
+    item: VocabularyItem,
+    sourceIsEnglishTarget: boolean,
+    knownCode: string,
+    knownMap: Map<string, KnownMeaningEntry>,
+    sentence = false
+  ): string {
+    // English module stores Spanish meanings in item.english while target holds English word
+    const englishConceptWord = sourceIsEnglishTarget ? item.target : item.english;
+    const englishConceptSentence = sourceIsEnglishTarget
+      ? item.exampleSentenceTarget
+      : item.exampleSentenceEnglish;
+
+    if (knownCode === 'en') {
+      return sentence ? englishConceptSentence : englishConceptWord;
+    }
+
+    if (sourceIsEnglishTarget && knownCode === 'es') {
+      return sentence ? item.exampleSentenceEnglish : item.english;
+    }
+
+    const key = normConcept(englishConceptWord);
+    const matched = knownMap.get(key);
+    if (matched) {
+      if (sentence && matched.sentence) {
+        return matched.sentence;
+      }
+      if (!sentence && matched.word) {
+        return matched.word;
+      }
+    }
+
+    if (!sentence) {
+      const dictHit = COMMON_CONCEPT_TRANSLATIONS[knownCode]?.[key];
+      if (dictHit) return dictHit;
+    }
+
+    return sentence ? englishConceptSentence : englishConceptWord;
+  }
+
+  public static generateCourse(
+    langDef: LanguageDefinition,
+    knownLangDef?: LanguageDefinition
+  ): Course {
+    const knownCode = normalizeLangCode(knownLangDef?.toLanguage || 'en');
+    const knownMap = this.buildKnownMap(knownLangDef);
+    const knownMeta = getKnownLanguageMeta(knownCode);
+    const courseId =
+      knownCode === 'en'
+        ? `course-${langDef.code}`
+        : `course-${langDef.toLanguage}-from-${knownCode}`;
     const units: Unit[] = [];
     const cumulativeVocab: VocabularyItem[] = [];
 
@@ -26,7 +115,6 @@ export class CurriculumGenerator {
 
       // Exactly 5 sections per unit
       for (let s = 1; s <= 5; s++) {
-        const lessonNumber = (u - 1) * 5 + s;
         const lessonId = `lesson-${langDef.toLanguage}-${u * 100 + s}`;
         const isCheckpoint = s === 5;
         const stepName =
@@ -46,7 +134,10 @@ export class CurriculumGenerator {
           lessonId,
           langDef,
           unitVocab,
-          cumulativeVocab
+          cumulativeVocab,
+          knownCode,
+          knownMeta.name,
+          knownMap
         );
 
         lessons.push({
@@ -78,10 +169,16 @@ export class CurriculumGenerator {
     return {
       _id: courseId,
       id: courseId,
-      code: langDef.code,
+      code: knownCode === 'en' ? langDef.code : `${langDef.toLanguage}-${knownCode}`,
       title: langDef.title,
-      description: langDef.description,
-      fromLanguage: langDef.fromLanguage,
+      description:
+        knownCode === 'en'
+          ? langDef.description
+          : t(knownCode, 'courses.learnFrom', {
+              target: langDef.title.replace(/ Academy$/, ''),
+              known: knownMeta.nativeName,
+            }),
+      fromLanguage: knownCode,
       toLanguage: langDef.toLanguage,
       flagIcon: langDef.flagIcon,
       level: langDef.level,
@@ -102,52 +199,73 @@ export class CurriculumGenerator {
     lessonId: string,
     langDef: LanguageDefinition,
     unitVocab: VocabularyItem[],
-    cumulativeVocab: VocabularyItem[]
+    cumulativeVocab: VocabularyItem[],
+    knownCode: string,
+    knownLangName: string,
+    knownMap: Map<string, KnownMeaningEntry>
   ): Exercise[] {
     const exercises: Exercise[] = [];
     const lang = langDef.toLanguage;
+    const targetLangName = langDef.title.split(' ')[0];
+    const sourceIsEngTarget = lang.toLowerCase() === 'en';
     const vLen = unitVocab.length || 1;
 
     // Helper to get vocab item deterministically
     const getV = (offset: number): VocabularyItem => {
       const idx = ((sectionNumber - 1) * 2 + offset) % vLen;
-      return unitVocab[idx] || unitVocab[0] || {
-        target: 'Bonjour',
-        english: 'Hello',
-        phonetic: 'bon-ZHOOR',
-        partOfSpeech: 'phrase',
-        exampleSentenceTarget: 'Bonjour, comment allez-vous ?',
-        exampleSentenceEnglish: 'Hello, how are you?',
-        blankSentence: '___, comment allez-vous ?',
-        missingWord: 'Bonjour',
-        distractors: ['Au revoir', 'Merci', 'Oui'],
-      };
+      return (
+        unitVocab[idx] ||
+        unitVocab[0] || {
+          target: 'Bonjour',
+          english: 'Hello',
+          phonetic: 'bon-ZHOOR',
+          partOfSpeech: 'phrase',
+          exampleSentenceTarget: 'Bonjour, comment allez-vous ?',
+          exampleSentenceEnglish: 'Hello, how are you?',
+          blankSentence: '___, comment allez-vous ?',
+          missingWord: 'Bonjour',
+          distractors: ['Au revoir', 'Merci', 'Oui'],
+        }
+      );
     };
 
+    const getMeaning = (item: VocabularyItem, sentence = false) =>
+      this.resolveMeaning(item, sourceIsEngTarget, knownCode, knownMap, sentence);
+
     // Helper to get 3 familiar distractors
-    const getFamiliarDistractors = (targetWord: string, isEnglish = false): string[] => {
+    const getFamiliarDistractors = (targetWord: string, isKnownMeaning = false): string[] => {
       const pool = cumulativeVocab
-        .map((item) => (isEnglish ? item.english : item.target))
+        .map((item) => (isKnownMeaning ? getMeaning(item, false) : item.target))
         .filter((w) => w.toLowerCase() !== targetWord.toLowerCase());
       const unique = Array.from(new Set(pool));
       if (unique.length >= 3) {
         return unique.slice(-3);
       }
-      return isEnglish ? ['Goodbye', 'Please', 'Thank you'] : ['Merci', 'Oui', 'Non'];
+      return isKnownMeaning
+        ? [
+            COMMON_CONCEPT_TRANSLATIONS[knownCode]?.goodbye || 'Goodbye',
+            COMMON_CONCEPT_TRANSLATIONS[knownCode]?.please || 'Please',
+            COMMON_CONCEPT_TRANSLATIONS[knownCode]?.['thank you'] || 'Thank you',
+          ]
+        : ['Merci', 'Oui', 'Non'];
     };
 
     // 15 varied exercises:
-    // Q1: MULTIPLE_CHOICE (English meaning to Target word recognition)
+    // Q1: MULTIPLE_CHOICE (Known meaning to Target word recognition)
     const v1 = getV(0);
+    const v1Meaning = getMeaning(v1, false);
     const q1Distractors = getFamiliarDistractors(v1.target, false);
     exercises.push({
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-1`,
       lessonId,
       type: 'MULTIPLE_CHOICE',
-      prompt: `Select the correct ${langDef.title.split(' ')[0]} word for "${v1.english}":`,
-      instruction: 'Choose the matching meaning',
+      prompt: t(knownCode, 'ex.mcPrompt', { targetLang: targetLangName, meaning: v1Meaning }),
+      instruction: t(knownCode, 'ex.mcInstruction', { knownLang: knownLangName }),
       order: 1,
-      explanation: `"${v1.target}" means "${v1.english}" in ${langDef.title.split(' ')[0]}.`,
+      explanation: t(knownCode, 'ex.meaningExplain', {
+        targetWord: v1.target,
+        meaning: v1Meaning,
+      }),
       data: {
         correctOptionId: `opt-1-correct`,
         options: [
@@ -161,14 +279,15 @@ export class CurriculumGenerator {
 
     // Q2: FILL_IN_THE_BLANK (Missing word in context)
     const v2 = getV(1);
+    const v2KnownSentence = getMeaning(v2, true);
     exercises.push({
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-2`,
       lessonId,
       type: 'FILL_IN_THE_BLANK',
-      prompt: 'Complete the sentence with the missing word:',
-      instruction: 'Fill in the blank space',
+      prompt: t(knownCode, 'ex.fillPrompt'),
+      instruction: t(knownCode, 'ex.fillInstruction'),
       order: 2,
-      explanation: `The sentence is: "${v2.exampleSentenceTarget}" ("${v2.exampleSentenceEnglish}").`,
+      explanation: `"${v2.exampleSentenceTarget}" — "${v2KnownSentence}"`,
       data: {
         sentenceWithBlank: v2.blankSentence,
         acceptableAnswers: [v2.missingWord, v2.missingWord.toLowerCase()],
@@ -187,22 +306,23 @@ export class CurriculumGenerator {
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-3`,
       lessonId,
       type: 'MATCHING_PAIRS',
-      prompt: `Match the ${langDef.title.split(' ')[0]} terms with their English meanings:`,
-      instruction: 'Tap matching pairs to link them',
+      prompt: t(knownCode, 'ex.matchPrompt', { targetLang: targetLangName, knownLang: knownLangName }),
+      instruction: t(knownCode, 'ex.matchInstruction'),
       order: 3,
-      explanation: 'Essential vocabulary associations for this unit.',
+      explanation: `${p1.target} = ${getMeaning(p1)} • ${p2.target} = ${getMeaning(p2)}`,
       data: {
         pairs: [
-          { id: `pair-1`, leftText: p1.target, rightText: p1.english },
-          { id: `pair-2`, leftText: p2.target, rightText: p2.english },
-          { id: `pair-3`, leftText: p3.target, rightText: p3.english },
-          { id: `pair-4`, leftText: p4.target, rightText: p4.english },
+          { id: `pair-1`, leftText: p1.target, rightText: getMeaning(p1) },
+          { id: `pair-2`, leftText: p2.target, rightText: getMeaning(p2) },
+          { id: `pair-3`, leftText: p3.target, rightText: getMeaning(p3) },
+          { id: `pair-4`, leftText: p4.target, rightText: getMeaning(p4) },
         ],
       },
     });
 
-    // Q4: TRANSLATION (English to Target Language)
+    // Q4: TRANSLATION (Known Language to Target Language)
     const v4 = getV(1);
+    const v4Meaning = getMeaning(v4, false);
     const q4Answers = [
       v4.target,
       v4.target.toLowerCase(),
@@ -215,10 +335,13 @@ export class CurriculumGenerator {
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-4`,
       lessonId,
       type: 'TRANSLATION',
-      prompt: `Translate into ${langDef.title.split(' ')[0]}: "${v4.english}"`,
-      instruction: 'Type your answer in the target language',
+      prompt: t(knownCode, 'ex.translatePrompt', { targetLang: targetLangName, meaning: v4Meaning }),
+      instruction: t(knownCode, 'ex.translateInstruction', { targetLang: targetLangName }),
       order: 4,
-      explanation: `"${v4.english}" translates to "${v4.target}".`,
+      explanation: t(knownCode, 'ex.meansExplain', {
+        meaning: v4Meaning,
+        targetWord: v4.target,
+      }),
       data: {
         acceptableAnswers: q4Answers,
       },
@@ -226,17 +349,18 @@ export class CurriculumGenerator {
 
     // Q5: WORD_ORDER (Scrambled phrase tokens)
     const v5 = getV(3);
+    const v5KnownSentence = getMeaning(v5, true);
     const v5Tokens = v5.exampleSentenceTarget.replace(/[.,!?;¿¡]/g, '').split(/\s+/).filter(Boolean);
     exercises.push({
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-5`,
       lessonId,
       type: 'WORD_ORDER',
-      prompt: 'Arrange the words in the correct grammatical order:',
-      instruction: 'Tap words in the proper sequence',
+      prompt: t(knownCode, 'ex.orderPrompt'),
+      instruction: t(knownCode, 'ex.orderInstruction'),
       order: 5,
-      explanation: `The correct order is: "${v5.exampleSentenceTarget}".`,
+      explanation: `"${v5.exampleSentenceTarget}" (${v5KnownSentence})`,
       data: {
-        sourcePrompt: v5.exampleSentenceEnglish,
+        sourcePrompt: v5KnownSentence,
         fullSentence: v5.exampleSentenceTarget,
         scrambledWords: [...v5Tokens].sort(() => 0.5 - Math.random()),
         correctOrder: v5Tokens,
@@ -245,17 +369,18 @@ export class CurriculumGenerator {
 
     // Q6: LISTENING_COMPREHENSION
     const v6 = getV(4);
+    const v6Meaning = getMeaning(v6, false);
     const q6Distractors = getFamiliarDistractors(v6.target);
     const q6AudioUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(v6.target)}&tl=${lang === 'fa' ? 'ur' : lang}&client=tw-ob`;
     exercises.push({
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-6`,
       lessonId,
       type: 'LISTENING_COMPREHENSION',
-      prompt: 'Listen carefully and select the spoken expression:',
-      instruction: 'Identify the exact spoken phrase',
+      prompt: t(knownCode, 'ex.listenPrompt'),
+      instruction: t(knownCode, 'ex.listenInstruction'),
       audioUrl: q6AudioUrl,
       order: 6,
-      explanation: `The speaker said: "${v6.target}" (${v6.english}).`,
+      explanation: `"${v6.target}" (${v6Meaning})`,
       data: {
         audioUrl: q6AudioUrl,
         transcript: v6.target,
@@ -271,19 +396,27 @@ export class CurriculumGenerator {
 
     // Q7: TRUE_FALSE
     const v7 = getV(5);
+    const v7Meaning = getMeaning(v7, false);
     const isTrueVal = (unitNumber + sectionNumber) % 2 === 0;
-    const q7Distractor = getFamiliarDistractors(v7.english, true)[0];
-    const statedMeaning = isTrueVal ? v7.english : q7Distractor;
+    const q7Distractor = getFamiliarDistractors(v7Meaning, true)[0];
+    const statedMeaning = isTrueVal ? v7Meaning : q7Distractor;
     exercises.push({
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-7`,
       lessonId,
       type: 'TRUE_FALSE',
-      prompt: `True or False: In ${langDef.title.split(' ')[0]}, "${v7.target}" means "${statedMeaning}".`,
-      instruction: 'Select True or False',
+      prompt: t(knownCode, 'ex.tfPrompt', {
+        targetLang: targetLangName,
+        targetWord: v7.target,
+        meaning: statedMeaning,
+      }),
+      instruction: t(knownCode, 'ex.tfInstruction'),
       order: 7,
-      explanation: `"${v7.target}" means "${v7.english}".`,
+      explanation: t(knownCode, 'ex.meaningExplain', {
+        targetWord: v7.target,
+        meaning: v7Meaning,
+      }),
       data: {
-        statement: `"${v7.target}" means "${statedMeaning}".`,
+        statement: `"${v7.target}" = "${statedMeaning}"`,
         isTrue: isTrueVal,
       },
     });
@@ -295,11 +428,11 @@ export class CurriculumGenerator {
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-8`,
       lessonId,
       type: 'SPEAKING_PRONUNCIATION',
-      prompt: `Pronounce the following phrase out loud:`,
-      instruction: 'Speak clearly into your microphone',
+      prompt: t(knownCode, 'ex.speakPrompt'),
+      instruction: t(knownCode, 'ex.speakInstruction'),
       audioUrl: q8AudioUrl,
       order: 8,
-      explanation: `Pronunciation guide: [${v8.phonetic || v8.target}]`,
+      explanation: `[${v8.phonetic || v8.target}] — ${getMeaning(v8, false)}`,
       data: {
         phraseToSpeak: v8.target,
         phoneticGuide: v8.phonetic || v8.target,
@@ -307,17 +440,21 @@ export class CurriculumGenerator {
       },
     });
 
-    // Q9: MULTIPLE_CHOICE (English to Target Language reverse recognition)
+    // Q9: MULTIPLE_CHOICE (Known meaning to Target Language recognition)
     const v9 = getV(7);
+    const v9Meaning = getMeaning(v9, false);
     const q9Distractors = getFamiliarDistractors(v9.target);
     exercises.push({
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-9`,
       lessonId,
       type: 'MULTIPLE_CHOICE',
-      prompt: `Which of the following means "${v9.english}"?`,
-      instruction: 'Select the correct target word',
+      prompt: t(knownCode, 'ex.whichMeansPrompt', { meaning: v9Meaning }),
+      instruction: t(knownCode, 'ex.whichMeansInstruction', { targetLang: targetLangName }),
       order: 9,
-      explanation: `"${v9.english}" is translated as "${v9.target}".`,
+      explanation: t(knownCode, 'ex.meansExplain', {
+        meaning: v9Meaning,
+        targetWord: v9.target,
+      }),
       data: {
         correctOptionId: 'opt-9-correct',
         options: [
@@ -335,10 +472,10 @@ export class CurriculumGenerator {
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-10`,
       lessonId,
       type: 'FILL_IN_THE_BLANK',
-      prompt: 'Fill in the blank to complete the statement:',
-      instruction: 'Select or type the missing term',
+      prompt: t(knownCode, 'ex.fillPrompt'),
+      instruction: t(knownCode, 'ex.fillInstruction'),
       order: 10,
-      explanation: `Correct sentence: "${v10.exampleSentenceTarget}".`,
+      explanation: `"${v10.exampleSentenceTarget}" (${getMeaning(v10, true)})`,
       data: {
         sentenceWithBlank: v10.blankSentence,
         acceptableAnswers: [v10.missingWord, v10.missingWord.toLowerCase()],
@@ -348,38 +485,49 @@ export class CurriculumGenerator {
       },
     });
 
-    // Q11: TRANSLATION (Target sentence to English)
+    // Q11: TRANSLATION (Target sentence to Known Language)
     const v11 = getV(2);
+    const v11KnownSentence = getMeaning(v11, true);
+    const q11Acceptable = Array.from(
+      new Set([
+        v11KnownSentence,
+        v11KnownSentence.replace(/[.!?।]/g, '').trim(),
+        v11KnownSentence.toLowerCase(),
+        v11.exampleSentenceEnglish,
+        v11.exampleSentenceEnglish.replace(/[.!?]/g, ''),
+        v11.exampleSentenceEnglish.toLowerCase(),
+      ])
+    );
     exercises.push({
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-11`,
       lessonId,
       type: 'TRANSLATION',
-      prompt: `Translate this phrase to English: "${v11.exampleSentenceTarget}"`,
-      instruction: 'Type your answer in English',
+      prompt: t(knownCode, 'ex.translatePrompt', {
+        targetLang: knownLangName,
+        meaning: v11.exampleSentenceTarget,
+      }),
+      instruction: t(knownCode, 'ex.translateInstruction', { targetLang: knownLangName }),
       order: 11,
-      explanation: `"${v11.exampleSentenceTarget}" translates to "${v11.exampleSentenceEnglish}".`,
+      explanation: `"${v11.exampleSentenceTarget}" → "${v11KnownSentence}"`,
       data: {
-        acceptableAnswers: [
-          v11.exampleSentenceEnglish,
-          v11.exampleSentenceEnglish.replace(/[.!?]/g, ''),
-          v11.exampleSentenceEnglish.toLowerCase(),
-        ],
+        acceptableAnswers: q11Acceptable,
       },
     });
 
-    // Q12: WORD_ORDER (Reverse or longer sentence order)
+    // Q12: WORD_ORDER (Sentence order)
     const v12 = getV(1);
+    const v12KnownSentence = getMeaning(v12, true);
     const v12Tokens = v12.exampleSentenceTarget.replace(/[.,!?;¿¡]/g, '').split(/\s+/).filter(Boolean);
     exercises.push({
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-12`,
       lessonId,
       type: 'WORD_ORDER',
-      prompt: 'Assemble the words to construct the proper sentence:',
-      instruction: 'Tap words in correct sequence',
+      prompt: t(knownCode, 'ex.orderPrompt'),
+      instruction: t(knownCode, 'ex.orderInstruction'),
       order: 12,
-      explanation: `Correct structure: "${v12.exampleSentenceTarget}".`,
+      explanation: `"${v12.exampleSentenceTarget}"`,
       data: {
-        sourcePrompt: v12.exampleSentenceEnglish,
+        sourcePrompt: v12KnownSentence,
         fullSentence: v12.exampleSentenceTarget,
         scrambledWords: [...v12Tokens].sort(() => 0.5 - Math.random()),
         correctOrder: v12Tokens,
@@ -396,31 +544,32 @@ export class CurriculumGenerator {
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-13`,
       lessonId,
       type: 'MATCHING_PAIRS',
-      prompt: 'Cumulative Review: Connect the learned pairs:',
-      instruction: 'Link matching vocabulary pairs',
+      prompt: t(knownCode, 'ex.matchPrompt', { targetLang: targetLangName, knownLang: knownLangName }),
+      instruction: t(knownCode, 'ex.matchInstruction'),
       order: 13,
-      explanation: 'Cumulative spaced revision reinforces long-term vocabulary retention.',
+      explanation: `${cp1.target} = ${getMeaning(cp1)}`,
       data: {
         pairs: [
-          { id: 'cpair-1', leftText: cp1.target, rightText: cp1.english },
-          { id: 'cpair-2', leftText: cp2.target, rightText: cp2.english },
-          { id: 'cpair-3', leftText: cp3.target, rightText: cp3.english },
-          { id: 'cpair-4', leftText: cp4.target, rightText: cp4.english },
+          { id: 'cpair-1', leftText: cp1.target, rightText: getMeaning(cp1) },
+          { id: 'cpair-2', leftText: cp2.target, rightText: getMeaning(cp2) },
+          { id: 'cpair-3', leftText: cp3.target, rightText: getMeaning(cp3) },
+          { id: 'cpair-4', leftText: cp4.target, rightText: getMeaning(cp4) },
         ],
       },
     });
 
     // Q14: MULTIPLE_CHOICE (Contextual dialogue / situation response)
     const v14 = getV(2);
+    const v14KnownSentence = getMeaning(v14, true);
     const q14Distractors = getFamiliarDistractors(v14.exampleSentenceTarget);
     exercises.push({
       id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-14`,
       lessonId,
       type: 'MULTIPLE_CHOICE',
-      prompt: `In this situation, which phrase is the most natural? "${v14.exampleSentenceEnglish}"`,
-      instruction: 'Select the most appropriate contextual response',
+      prompt: t(knownCode, 'ex.whichMeansPrompt', { meaning: v14KnownSentence }),
+      instruction: t(knownCode, 'ex.whichMeansInstruction', { targetLang: targetLangName }),
       order: 14,
-      explanation: `"${v14.exampleSentenceTarget}" is the most natural expression in this context.`,
+      explanation: `"${v14.exampleSentenceTarget}" → "${v14KnownSentence}"`,
       data: {
         correctOptionId: 'opt-14-correct',
         options: [
@@ -433,13 +582,10 @@ export class CurriculumGenerator {
     });
 
     // Q15: PEDAGOGICAL BOUNDARY:
-    // Units 1 to 14: Short word order / phrase assembly (Easy / Medium, NO hard sentence construction)
-    // Units 15+: Complete multi-clause sentence construction using cumulative vocabulary (Hard)
     const isHardAllowed = unitNumber >= 15;
     const v15 = getV(3);
-    const v15Sentence = isHardAllowed
-      ? `${v15.exampleSentenceTarget}`
-      : v15.target;
+    const v15KnownSentence = getMeaning(v15, isHardAllowed);
+    const v15Sentence = isHardAllowed ? `${v15.exampleSentenceTarget}` : v15.target;
     const v15Tokens = v15Sentence.replace(/[.,!?;¿¡]/g, '').split(/\s+/).filter(Boolean);
     const extraDistractors = getFamiliarDistractors(v15Tokens[0] || v15.target).slice(0, 2);
 
@@ -448,12 +594,12 @@ export class CurriculumGenerator {
         id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-15`,
         lessonId,
         type: 'SENTENCE_CONSTRUCTION',
-        prompt: `Construct a complete, grammatically correct sentence using the word bank: "${v15.exampleSentenceEnglish}"`,
-        instruction: 'Build the full sentence using the word bank',
+        prompt: `${t(knownCode, 'ex.orderPrompt')} "${v15KnownSentence}"`,
+        instruction: t(knownCode, 'ex.orderInstruction'),
         order: 15,
-        explanation: `Full sentence: "${v15.exampleSentenceTarget}".`,
+        explanation: `"${v15.exampleSentenceTarget}"`,
         data: {
-          sourcePrompt: v15.exampleSentenceEnglish,
+          sourcePrompt: v15KnownSentence,
           fullSentence: v15.exampleSentenceTarget,
           wordBank: [...v15Tokens, ...extraDistractors].sort(() => 0.5 - Math.random()),
           correctSentence: v15Tokens,
@@ -468,12 +614,12 @@ export class CurriculumGenerator {
         id: `ex-${lang}-u${unitNumber}-s${sectionNumber}-15`,
         lessonId,
         type: 'WORD_ORDER',
-        prompt: `Assemble the phrase tokens: "${v15.english}"`,
-        instruction: 'Tap words in the correct order',
+        prompt: `${t(knownCode, 'ex.orderPrompt')} "${v15KnownSentence}"`,
+        instruction: t(knownCode, 'ex.orderInstruction'),
         order: 15,
-        explanation: `The phrase is: "${v15.target}".`,
+        explanation: `"${v15.target}" (${v15KnownSentence})`,
         data: {
-          sourcePrompt: v15.english,
+          sourcePrompt: v15KnownSentence,
           fullSentence: v15.target,
           scrambledWords: [...v15Tokens].sort(() => 0.5 - Math.random()),
           correctOrder: v15Tokens,

@@ -132,7 +132,7 @@ export const HeaderBar: React.FC = () => {
             >
               {hearts}
             </Text>
-            {hearts < maxHearts ? (
+            {hearts < maxHearts && !isGuest && nextHeartInSeconds > 0 ? (
               <View style={styles.countdownBadge}>
                 <Clock size={10} color={COLORS.accentDark} />
                 <Text style={styles.countdownBadgeText}>{formatCountdown(nextHeartInSeconds)}</Text>

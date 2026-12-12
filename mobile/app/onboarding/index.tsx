@@ -1,42 +1,60 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, Platform } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  ScrollView,
+  TextInput,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, Globe2 } from 'lucide-react-native';
+import { ArrowLeft, Check, Globe2, Languages, Search, X } from 'lucide-react-native';
 import { COLORS, RADII, SHADOWS, TYPOGRAPHY, LAYOUT } from '../../src/constants/theme';
 import { Button3D } from '../../src/components/Button3D';
 import { CharacterView } from '../../src/components/character/CharacterView';
 import { useAuth } from '../../src/context/AuthContext';
 import { HapticsService } from '../../src/services/hapticsService';
 import { StorageService } from '../../src/services/storageService';
+import {
+  KNOWN_LANGUAGES,
+  getKnownLanguageMeta,
+  t,
+} from '../../src/utils/i18n';
 
 export default function OnboardingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { completeOnboarding } = useAuth();
+  const { user, completeOnboarding } = useAuth();
 
   const [step, setStep] = useState(1);
-  const [targetLanguage, setTargetLanguage] = useState('fr'); // Default to French like reference image
+  const [knownLanguage, setKnownLanguage] = useState<string>(
+    user?.nativeLanguage || 'en'
+  );
+  const [knownSearch, setKnownSearch] = useState('');
+  const [targetLanguage, setTargetLanguage] = useState('fr');
   const [learningLevel, setLearningLevel] = useState('beginner');
   const [dailyGoalMinutes, setDailyGoalMinutes] = useState<number>(10);
   const [submitting, setSubmitting] = useState(false);
 
   const languages = [
-    { code: 'fr', name: 'French', flag: '🇫🇷' },
-    { code: 'es', name: 'Spanish', flag: '🇪🇸' },
-    { code: 'de', name: 'German', flag: '🇩🇪' },
-    { code: 'it', name: 'Italian', flag: '🇮🇹' },
-    { code: 'ja', name: 'Japanese', flag: '🇯🇵' },
-    { code: 'zh', name: 'Chinese', flag: '🇨🇳' },
-    { code: 'en', name: 'English', flag: '🇬🇧' },
-    { code: 'ko', name: 'Korean', flag: '🇰🇷' },
-    { code: 'pt', name: 'Portuguese', flag: '🇧🇷' },
-    { code: 'hi', name: 'Hindi', flag: '🇮🇳' },
+    { code: 'fr', name: 'French', nativeName: 'Français', flag: '🇫🇷' },
+    { code: 'es', name: 'Spanish', nativeName: 'Español', flag: '🇪🇸' },
+    { code: 'de', name: 'German', nativeName: 'Deutsch', flag: '🇩🇪' },
+    { code: 'it', name: 'Italian', nativeName: 'Italiano', flag: '🇮🇹' },
+    { code: 'ja', name: 'Japanese', nativeName: '日本語', flag: '🇯🇵' },
+    { code: 'zh', name: 'Chinese', nativeName: '中文', flag: '🇨🇳' },
+    { code: 'en', name: 'English', nativeName: 'English', flag: '🇬🇧' },
+    { code: 'ko', name: 'Korean', nativeName: '한국어', flag: '🇰🇷' },
+    { code: 'pt', name: 'Portuguese', nativeName: 'Português', flag: '🇧🇷' },
+    { code: 'hi', name: 'Hindi', nativeName: 'हिन्दी', flag: '🇮🇳' },
+    { code: 'ar', name: 'Arabic', nativeName: 'العربية', flag: '🇸🇦' },
+    { code: 'ru', name: 'Russian', nativeName: 'Русский', flag: '🇷🇺' },
   ];
 
   const levels = [
-    { id: 'beginner', title: 'Absolute Beginner', desc: 'Starting from scratch with basics' },
-    { id: 'elementary', title: 'A2 Elementary', desc: 'Can introduce myself & simple phrases' },
+    { id: 'beginner', title: 'Absolute Beginner', desc: 'Starting from scratch with core words & greetings' },
+    { id: 'elementary', title: 'A2 Elementary', desc: 'Can introduce myself & use everyday phrases' },
     { id: 'intermediate', title: 'B1 Intermediate', desc: 'Can hold casual conversations comfortably' },
   ];
 
@@ -47,18 +65,44 @@ export default function OnboardingScreen() {
     { minutes: 20, label: 'Intense', desc: '20 min / day • Total immersion' },
   ];
 
+  const filteredKnownLanguages = useMemo(() => {
+    const q = knownSearch.trim().toLowerCase();
+    if (!q) return KNOWN_LANGUAGES.slice(0, 12);
+    return KNOWN_LANGUAGES.filter(
+      (l) =>
+        l.name.toLowerCase().includes(q) ||
+        l.nativeName.toLowerCase().includes(q) ||
+        l.code.toLowerCase().includes(q)
+    );
+  }, [knownSearch]);
+
+  const knownMeta = getKnownLanguageMeta(knownLanguage);
   const selectedLang = languages.find((l) => l.code === targetLanguage) || languages[0];
+
+  const handleSelectKnownLanguage = (code: string) => {
+    HapticsService.lightTap();
+    setKnownLanguage(code);
+    // Avoid default target == known language
+    if (targetLanguage === code) {
+      setTargetLanguage(code === 'en' ? 'fr' : 'en');
+    }
+  };
 
   const handleNext = async () => {
     HapticsService.lightTap();
-    if (step < 3) {
+    if (step < 4) {
       setStep(step + 1);
     } else {
       setSubmitting(true);
       try {
+        await StorageService.setItem('lingopulse_active_known_lang', knownLanguage);
         await StorageService.setItem('lingopulse_active_target_lang', targetLanguage);
-        await StorageService.setItem('lingopulse_active_course_code', `en-${targetLanguage}`);
+        await StorageService.setItem(
+          'lingopulse_active_course_code',
+          `${targetLanguage}-${knownLanguage}`
+        );
         await completeOnboarding({
+          nativeLanguage: knownLanguage,
           targetLanguage,
           learningLevel,
           dailyGoalMinutes,
@@ -73,38 +117,147 @@ export default function OnboardingScreen() {
     }
   };
 
+  const handleBack = () => {
+    HapticsService.lightTap();
+    if (step > 1) {
+      setStep(step - 1);
+    }
+  };
+
   return (
     <View style={styles.container}>
       {/* Progress Header */}
       <View style={[styles.header, { paddingTop: Math.max(50, insets.top + 12) }]}>
         <View style={styles.headerInner}>
+          {step > 1 ? (
+            <Pressable
+              onPress={handleBack}
+              accessibilityRole="button"
+              accessibilityLabel="Previous step"
+              style={styles.backBtn}
+            >
+              <ArrowLeft size={20} color={COLORS.charcoal} strokeWidth={2.5} />
+            </Pressable>
+          ) : null}
           <View style={styles.progressBarBackground}>
             <View
               style={[
                 styles.progressBarFill,
-                { width: `${(step / 3) * 100}%` },
+                { width: `${(step / 4) * 100}%` },
               ]}
             />
           </View>
-          <Text style={styles.stepCounterText}>Step {step} of 3</Text>
+          <Text style={styles.stepCounterText}>Step {step} of 4</Text>
         </View>
       </View>
 
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 140 }]}>
+        {/* STEP 1: Known / Native Language */}
         {step === 1 && (
           <View style={styles.stepContainer}>
-            {/* Header Icon & Title */}
+            <View style={styles.titleRow}>
+              <View style={styles.globeBadge}>
+                <Languages size={24} color={COLORS.secondaryDark} />
+              </View>
+              <Text style={styles.screenHeading}>
+                {t(knownLanguage, 'onboarding.knownTitle')}
+              </Text>
+              <Text style={styles.screenSubheading}>
+                {t(knownLanguage, 'onboarding.knownSubtitle')}
+              </Text>
+            </View>
+
+            <View style={styles.searchBar}>
+              <Search size={16} color={COLORS.grayText} />
+              <TextInput
+                value={knownSearch}
+                onChangeText={setKnownSearch}
+                placeholder="Search any of 38 known languages..."
+                placeholderTextColor={COLORS.grayLight}
+                style={styles.searchInput}
+                autoCorrect={false}
+              />
+              {knownSearch ? (
+                <Pressable onPress={() => setKnownSearch('')} hitSlop={8}>
+                  <X size={15} color={COLORS.grayText} />
+                </Pressable>
+              ) : null}
+            </View>
+
+            <View style={styles.languageGrid}>
+              {filteredKnownLanguages.map((lang) => {
+                const isSelected = knownLanguage === lang.code;
+                return (
+                  <Pressable
+                    key={`known-${lang.code}`}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: isSelected }}
+                    accessibilityLabel={`Known language: ${lang.name}`}
+                    onPress={() => handleSelectKnownLanguage(lang.code)}
+                    style={[
+                      styles.gridCard,
+                      isSelected && styles.gridCardSelected,
+                    ]}
+                  >
+                    <Text style={styles.flagEmoji}>{lang.flag}</Text>
+                    <Text style={[styles.gridCardTitle, isSelected && styles.gridCardTitleSelected]}>
+                      {lang.name}
+                    </Text>
+                    <Text style={styles.gridCardNative}>{lang.nativeName}</Text>
+
+                    {isSelected ? (
+                      <View style={styles.selectedCheckBadge}>
+                        <Check size={14} color={COLORS.white} strokeWidth={3} />
+                      </View>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.mayaBanner}>
+              <CharacterView
+                character="maya"
+                mood="idle"
+                size={84}
+                roundMask={false}
+                showStage={true}
+                interactive={true}
+                targetLanguage={targetLanguage}
+              />
+              <View style={styles.mayaSpeechBubble}>
+                <Text style={styles.mayaSpeechTitle}>
+                  {knownMeta.flag} {knownMeta.name} ({knownMeta.nativeName})
+                </Text>
+                <Text style={styles.mayaSpeechText}>
+                  {t(knownLanguage, 'onboarding.knownSubtitle')}
+                </Text>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {/* STEP 2: Target Language to Learn */}
+        {step === 2 && (
+          <View style={styles.stepContainer}>
             <View style={styles.titleRow}>
               <View style={styles.globeBadge}>
                 <Globe2 size={24} color={COLORS.secondaryDark} />
               </View>
-              <Text style={styles.screenHeading}>Choose Your Language</Text>
+              <Text style={styles.screenHeading}>
+                {t(knownLanguage, 'onboarding.targetTitle')}
+              </Text>
+              <Text style={styles.screenSubheading}>
+                {t(knownLanguage, 'onboarding.targetSubtitle', {
+                  knownLang: knownMeta.nativeName,
+                })}
+              </Text>
             </View>
 
-            {/* 2-Column Grid of Languages (Screen 1 in Reference Image) */}
             <View style={styles.languageGrid}>
               {languages.map((lang) => {
                 const isSelected = targetLanguage === lang.code;
+                const isSameAsKnown = knownLanguage === lang.code;
                 return (
                   <Pressable
                     key={lang.code}
@@ -123,6 +276,9 @@ export default function OnboardingScreen() {
                     <Text style={[styles.gridCardTitle, isSelected && styles.gridCardTitleSelected]}>
                       {lang.name}
                     </Text>
+                    <Text style={styles.gridCardNative}>
+                      {isSameAsKnown ? 'Already Known (Refresher)' : lang.nativeName}
+                    </Text>
 
                     {isSelected ? (
                       <View style={styles.selectedCheckBadge}>
@@ -134,11 +290,10 @@ export default function OnboardingScreen() {
               })}
             </View>
 
-            {/* Maya Character Encouragement Card (Screen 1 Bottom) */}
             <View style={styles.mayaBanner}>
               <CharacterView
                 character="maya"
-                pose="wink"
+                mood="celebrate"
                 size={84}
                 roundMask={false}
                 showStage={true}
@@ -146,28 +301,37 @@ export default function OnboardingScreen() {
                 targetLanguage={targetLanguage}
               />
               <View style={styles.mayaSpeechBubble}>
-                <Text style={styles.mayaSpeechTitle}>Great choice!</Text>
+                <Text style={styles.mayaSpeechTitle}>
+                  {knownMeta.flag} → {selectedLang.flag}
+                </Text>
                 <Text style={styles.mayaSpeechText}>
-                  Let's start with {selectedLang.name}!
+                  {t(knownLanguage, 'courses.learnFrom', {
+                    target: selectedLang.name,
+                    known: knownMeta.nativeName,
+                  })}
                 </Text>
               </View>
             </View>
           </View>
         )}
 
-        {step === 2 && (
+        {/* STEP 3: Level */}
+        {step === 3 && (
           <View style={styles.stepContainer}>
             <View style={{ alignItems: 'center', marginBottom: 16 }}>
               <CharacterView
                 character="pip"
-                pose="helper"
-                size={90}
-                roundMask={true}
-                interactive={false}
+                mood="idle"
+                size={96}
+                roundMask={false}
+                showStage={true}
+                interactive={true}
                 message="How much do you already know?"
               />
             </View>
-            <Text style={styles.screenHeading}>Select Your Level</Text>
+            <Text style={styles.screenHeading}>
+              {t(knownLanguage, 'onboarding.levelTitle')}
+            </Text>
 
             <View style={styles.cardsList}>
               {levels.map((lvl) => {
@@ -204,20 +368,23 @@ export default function OnboardingScreen() {
           </View>
         )}
 
-        {step === 3 && (
+        {/* STEP 4: Daily Goal */}
+        {step === 4 && (
           <View style={styles.stepContainer}>
             <View style={{ alignItems: 'center', marginBottom: 16 }}>
               <CharacterView
                 character="pip"
-                pose="companion"
+                mood="celebrate"
                 size={96}
                 roundMask={false}
                 showStage={true}
                 interactive={true}
-                message="Set a daily goal that fits your lifestyle!"
+                message="Set a daily goal that fits your routine!"
               />
             </View>
-            <Text style={styles.screenHeading}>Choose a Daily Goal</Text>
+            <Text style={styles.screenHeading}>
+              {t(knownLanguage, 'onboarding.goalTitle')}
+            </Text>
 
             <View style={styles.cardsList}>
               {goals.map((g) => {
@@ -266,12 +433,14 @@ export default function OnboardingScreen() {
           <Button3D
             title={
               step === 1
-                ? 'Start Learning →'
-                : step === 3
+                ? t(knownLanguage, 'onboarding.continue')
+                : step === 2
+                ? t(knownLanguage, 'onboarding.startLearning')
+                : step === 4
                 ? submitting
                   ? 'Creating Adventure...'
-                  : 'Complete & Begin'
-                : 'Next Step →'
+                  : t(knownLanguage, 'onboarding.complete')
+                : t(knownLanguage, 'onboarding.nextStep')
             }
             variant="primary"
             onPress={handleNext}
@@ -304,6 +473,14 @@ const styles = StyleSheet.create({
     maxWidth: LAYOUT.maxWidth,
     alignSelf: 'center',
   },
+  backBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COLORS.surfaceSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   progressBarBackground: {
     flex: 1,
     height: 12,
@@ -333,7 +510,7 @@ const styles = StyleSheet.create({
   },
   titleRow: {
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 16,
   },
   globeBadge: {
     width: 44,
@@ -350,6 +527,32 @@ const styles = StyleSheet.create({
     color: COLORS.charcoal,
     textAlign: 'center',
   },
+  screenSubheading: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.grayText,
+    textAlign: 'center',
+    marginTop: 4,
+    lineHeight: 19,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    height: 42,
+    borderRadius: RADII.lg,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1.5,
+    borderColor: COLORS.grayBorder,
+    marginBottom: 14,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.charcoal,
+  },
   languageGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -361,7 +564,8 @@ const styles = StyleSheet.create({
     width: '48%',
     backgroundColor: '#FFFFFF',
     borderRadius: 22,
-    paddingVertical: 20,
+    paddingVertical: 16,
+    paddingHorizontal: 8,
     alignItems: 'center',
     position: 'relative',
     ...SHADOWS.card3D,
@@ -373,17 +577,25 @@ const styles = StyleSheet.create({
     borderBottomWidth: 5,
   },
   flagEmoji: {
-    fontSize: 36,
-    marginBottom: 8,
+    fontSize: 34,
+    marginBottom: 6,
   },
   gridCardTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     color: COLORS.charcoal,
+    textAlign: 'center',
   },
   gridCardTitleSelected: {
     color: COLORS.secondaryDark,
     fontWeight: '900',
+  },
+  gridCardNative: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.grayText,
+    marginTop: 2,
+    textAlign: 'center',
   },
   selectedCheckBadge: {
     position: 'absolute',

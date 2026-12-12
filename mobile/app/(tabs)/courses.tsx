@@ -9,14 +9,16 @@ import {
   TextInput,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Check, Globe, BookOpen, Search, X } from 'lucide-react-native';
+import { Check, Globe, BookOpen, Search, X, Languages, ChevronRight } from 'lucide-react-native';
 import { COLORS, RADII, TYPOGRAPHY, LAYOUT } from '../../src/constants/theme';
 import { HeaderBar } from '../../src/components/HeaderBar';
+import { KnownLanguagePickerModal } from '../../src/components/KnownLanguagePickerModal';
 import { useAuth } from '../../src/context/AuthContext';
 import { ENDPOINTS } from '../../src/constants/api';
 import { HapticsService } from '../../src/services/hapticsService';
 import { StorageService } from '../../src/services/storageService';
 import { CurriculumService } from '../../src/services/curriculumService';
+import { getKnownLanguageMeta, t } from '../../src/utils/i18n';
 
 const REGIONS = [
   'All',
@@ -30,12 +32,16 @@ const REGIONS = [
 
 export default function CoursesScreen() {
   const router = useRouter();
-  const { user, token, updateUserLocally } = useAuth();
+  const { user, token, updateUserLocally, setKnownLanguage } = useAuth();
   const [courses, setCourses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRegion, setSelectedRegion] = useState<string>('All');
+  const [showKnownModal, setShowKnownModal] = useState(false);
+
+  const activeKnownLang = user?.nativeLanguage || 'en';
+  const knownMeta = getKnownLanguageMeta(activeKnownLang);
 
   useEffect(() => {
     // 1. Instant load from local static catalog
@@ -125,11 +131,41 @@ export default function CoursesScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.headerTitleContainer}>
           <Globe size={26} color={COLORS.secondary} />
-          <Text style={styles.headerTitle}>Language Courses</Text>
+          <Text style={styles.headerTitle}>{t(activeKnownLang, 'courses.title')}</Text>
         </View>
         <Text style={styles.headerSubtitle}>
-          Explore 38 comprehensive language courses. Your learning progress and streaks are preserved independently across all languages.
+          {t(activeKnownLang, 'courses.subtitle', {
+            count: courses.length || 38,
+            knownLang: `${knownMeta.flag} ${knownMeta.nativeName}`,
+          })}
         </Text>
+
+        {/* Known Language Selector Bar */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Change known language"
+          onPress={() => {
+            HapticsService.lightTap();
+            setShowKnownModal(true);
+          }}
+          style={styles.knownLangBanner}
+        >
+          <View style={styles.knownLangLeft}>
+            <View style={styles.knownLangIconBox}>
+              <Languages size={18} color={COLORS.secondaryDark} />
+            </View>
+            <View>
+              <Text style={styles.knownLangLabel}>{t(activeKnownLang, 'courses.iSpeakLabel')}</Text>
+              <Text style={styles.knownLangValue}>
+                {knownMeta.flag} {knownMeta.name} ({knownMeta.nativeName})
+              </Text>
+            </View>
+          </View>
+          <View style={styles.knownChangeBadge}>
+            <Text style={styles.knownChangeText}>{t(activeKnownLang, 'courses.change')}</Text>
+            <ChevronRight size={14} color={COLORS.secondaryDark} />
+          </View>
+        </Pressable>
 
         {/* Search Bar */}
         <View style={styles.searchContainer}>
@@ -245,6 +281,15 @@ export default function CoursesScreen() {
           </View>
         )}
       </ScrollView>
+
+      <KnownLanguagePickerModal
+        visible={showKnownModal}
+        currentKnownLang={activeKnownLang}
+        onSelect={(code) => {
+          setKnownLanguage(code);
+        }}
+        onClose={() => setShowKnownModal(false)}
+      />
     </View>
   );
 }
@@ -276,8 +321,62 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: COLORS.grayText,
     marginTop: 6,
-    marginBottom: 16,
+    marginBottom: 12,
     lineHeight: 20,
+  },
+  knownLangBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.lg,
+    borderWidth: 2,
+    borderColor: COLORS.secondary,
+    borderBottomWidth: 3.5,
+    borderBottomColor: COLORS.secondaryDark,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginBottom: 14,
+  },
+  knownLangLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  knownLangIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: COLORS.secondaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  knownLangLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.grayText,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  knownLangValue: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.charcoal,
+    marginTop: 1,
+  },
+  knownChangeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.secondaryLight,
+  },
+  knownChangeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.secondaryDark,
   },
   searchContainer: {
     flexDirection: 'row',

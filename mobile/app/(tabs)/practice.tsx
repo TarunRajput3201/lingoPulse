@@ -7,8 +7,8 @@ import {
   ActivityIndicator,
   Pressable,
 } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Heart, Target, Sparkles, CheckCircle2, RotateCcw, ArrowRight } from 'lucide-react-native';
+import { useRouter, useFocusEffect } from 'expo-router';
+import { Heart, Target, Sparkles, CheckCircle2, RotateCcw, ArrowRight, Volume2 } from 'lucide-react-native';
 import { COLORS, RADII, TYPOGRAPHY, LAYOUT } from '../../src/constants/theme';
 import { HeaderBar } from '../../src/components/HeaderBar';
 import { Button3D } from '../../src/components/Button3D';
@@ -65,6 +65,12 @@ export default function PracticeScreen() {
       SoundService.stopAll().catch(() => {});
     };
   }, [token]);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      loadMistakes();
+    }, [token])
+  );
 
   const handleStartPracticeDrill = () => {
     if (mistakes.length === 0) return;
@@ -168,24 +174,49 @@ export default function PracticeScreen() {
             {/* Drill Card */}
             <View style={styles.drillCard}>
               <View style={styles.typeBadge}>
-                <Text style={styles.typeBadgeText}>{currentMistake.type}</Text>
+                <Text style={styles.typeBadgeText}>
+                  {currentMistake.type || currentMistake.language?.toUpperCase() || 'REVIEW'}
+                </Text>
               </View>
 
               <Text style={styles.drillPrompt}>{currentMistake.prompt}</Text>
 
-              {currentMistake.hint ? (
+              {(currentMistake.explanation || currentMistake.hint || currentMistake.instruction) ? (
                 <View style={styles.hintBox}>
                   <Text style={styles.hintLabel}>Hint:</Text>
-                  <Text style={styles.hintText}>{currentMistake.hint}</Text>
+                  <Text style={styles.hintText}>
+                    {currentMistake.hint || currentMistake.instruction || currentMistake.explanation}
+                  </Text>
                 </View>
               ) : null}
 
               {revealedSolution ? (
                 <View style={styles.solutionBox}>
-                  <Text style={styles.solutionLabel}>Correct Pattern:</Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <Text style={styles.solutionLabel}>Correct Pattern:</Text>
+                    <Pressable
+                      onPress={() => {
+                        const speakPhrase = currentMistake.targetAnswer || currentMistake.solution || '';
+                        if (speakPhrase) {
+                          SoundService.speak(speakPhrase, { lang: currentMistake.language || user?.targetLanguage || 'es' }).catch(() => {});
+                        }
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Listen to correct pronunciation"
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 4 }}
+                    >
+                      <Volume2 size={16} color={COLORS.primaryDark} />
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.primaryDark }}>Hear</Text>
+                    </Pressable>
+                  </View>
                   <Text style={styles.solutionText}>
-                    {currentMistake.solution || currentMistake.hint || 'Review complete'}
+                    {currentMistake.targetAnswer || currentMistake.solution || currentMistake.hint || 'Review complete'}
                   </Text>
+                  {currentMistake.explanation ? (
+                    <Text style={{ fontSize: 13, color: COLORS.grayText, marginTop: 6, fontWeight: '600' }}>
+                      {currentMistake.explanation}
+                    </Text>
+                  ) : null}
                 </View>
               ) : (
                 <Button3D
@@ -194,6 +225,10 @@ export default function PracticeScreen() {
                   onPress={() => {
                     HapticsService.lightTap();
                     setRevealedSolution(true);
+                    const speakPhrase = currentMistake.targetAnswer || currentMistake.solution || '';
+                    if (speakPhrase) {
+                      SoundService.speak(speakPhrase, { lang: currentMistake.language || user?.targetLanguage || 'es' }).catch(() => {});
+                    }
                   }}
                   style={{ width: '100%', marginTop: 20 }}
                 />
@@ -227,11 +262,11 @@ export default function PracticeScreen() {
               {mistakes.map((item, idx) => (
                 <View key={item.id || idx} style={styles.mistakeCard}>
                   <View style={styles.typeBadge}>
-                    <Text style={styles.typeBadgeText}>{item.type}</Text>
+                    <Text style={styles.typeBadgeText}>{item.type || item.language?.toUpperCase() || 'REVIEW'}</Text>
                   </View>
                   <Text style={styles.mistakePrompt}>{item.prompt}</Text>
-                  {item.hint ? (
-                    <Text style={styles.mistakeHint}>Hint: {item.hint}</Text>
+                  {(item.hint || item.instruction) ? (
+                    <Text style={styles.mistakeHint}>Hint: {item.hint || item.instruction}</Text>
                   ) : null}
                 </View>
               ))}
