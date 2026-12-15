@@ -183,9 +183,19 @@ export const Realtime3DCharacter: React.FC<Realtime3DCharacterProps> = ({
         let lastMs = startMs;
         let firstFrameShown = false;
 
+        const isExglContextAlive = () => {
+          if (isDestroyedRef.current) return false;
+          const ctxMap = (globalThis as any).__EXGLContexts;
+          const ctxId = (gl as any)?.contextId;
+          if (ctxMap && ctxId !== undefined && ctxId !== null) {
+            return Boolean(ctxMap[String(ctxId)]);
+          }
+          return true;
+        };
+
         // 60 FPS Native OpenGL Animation Render Loop
         const renderLoop = () => {
-          if (isDestroyedRef.current) return;
+          if (!isExglContextAlive()) return;
 
           try {
             const nowMs = Date.now();
@@ -202,7 +212,9 @@ export const Realtime3DCharacter: React.FC<Realtime3DCharacterProps> = ({
             // Update rig kinematics, breathing, eye-blink & phoneme mouth sync
             rig.update(delta, elapsedTime, isSpeakingRef.current, moodRef.current);
 
+            if (!isExglContextAlive()) return;
             renderer.render(scene, camera);
+            if (!isExglContextAlive()) return;
             gl.endFrameEXP();
 
             if (!firstFrameShown) {
@@ -210,7 +222,9 @@ export const Realtime3DCharacter: React.FC<Realtime3DCharacterProps> = ({
               setGlReady(true);
             }
 
-            animFrameRef.current = requestAnimationFrame(renderLoop);
+            if (isExglContextAlive()) {
+              animFrameRef.current = requestAnimationFrame(renderLoop);
+            }
           } catch (frameErr) {
             console.warn('[Realtime3DCharacter.native] Frame render error, switching to fallback:', frameErr);
             setGlFailed(true);

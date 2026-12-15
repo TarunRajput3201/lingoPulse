@@ -2,9 +2,15 @@ import * as THREE from 'three';
 
 /**
  * Pure Uint8Array DataTexture utilities & sculpted anatomical geometries.
- * 100% compatible with both WebGL (browser) and expo-gl OpenGL ES (Android/iOS)
- * with zero HTML5 <canvas> DOM dependency.
+ * Automatically uses pure multi-layer geometry + PBR MeshStandardMaterial on native expo-gl
+ * (avoiding WebGL2 texStorage2D / NPOT DataTexture driver crashes) while preserving
+ * radial DataTexture irises & 6-band toon shading on WebGL browsers.
  */
+
+const isBrowserWebGL =
+  typeof document !== 'undefined' &&
+  typeof (globalThis as any).nativeCallSyncHook === 'undefined' &&
+  typeof (globalThis as any).__EXGLContexts === 'undefined';
 
 const toonGradientCache = new Map<number, THREE.DataTexture>();
 const irisTextureCache = new Map<number, THREE.DataTexture>();
@@ -28,6 +34,48 @@ export function getToonGradientTexture(bands = 6): THREE.DataTexture {
   tex.needsUpdate = true;
   toonGradientCache.set(bands, tex);
   return tex;
+}
+
+/**
+ * Creates crisp stylized character material:
+ * - Web: 6-band MeshToonMaterial cel shading
+ * - Native (expo-gl): warm PBR MeshStandardMaterial with zero DataTexture uploads
+ */
+export function createStylizedMaterial(
+  color: THREE.ColorRepresentation,
+  options: { roughness?: number; metalness?: number; emissiveIntensity?: number } = {}
+): THREE.Material {
+  if (isBrowserWebGL) {
+    return new THREE.MeshToonMaterial({
+      color,
+      gradientMap: getToonGradientTexture(6),
+    });
+  }
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness: options.roughness ?? 0.45,
+    metalness: options.metalness ?? 0.04,
+    emissive: color,
+    emissiveIntensity: options.emissiveIntensity ?? 0.08,
+  });
+}
+
+/**
+ * Recursively disposes geometries and materials without touching shared WebGL caches.
+ */
+export function disposeObject3D(root: THREE.Object3D): void {
+  root.traverse((child) => {
+    const obj = child as THREE.Mesh;
+    if (obj.geometry) {
+      obj.geometry.dispose();
+    }
+    const mat = (obj as any).material;
+    if (Array.isArray(mat)) {
+      mat.forEach((m) => m?.dispose?.());
+    } else if (mat && typeof mat.dispose === 'function') {
+      mat.dispose();
+    }
+  });
 }
 
 export function createIrisDataTexture(irisHex: number): THREE.DataTexture {
@@ -272,15 +320,48 @@ export function createSculptedEye(
   scleraMesh.scale.set(1.04, 1.12, 0.56);
   eyeGroup.add(scleraMesh);
 
-  // 2. Crisp Gradient Iris & Pupil
+  // 2. Crisp Layered Iris & Pupil (DataTexture on Web, pure multi-ring geometry on Native expo-gl)
   const irisGroup = new THREE.Group();
   irisGroup.position.set(0, 0, 0.038);
   eyeGroup.add(irisGroup);
 
-  const irisTex = createIrisDataTexture(irisColorHex);
-  const irisMat = new THREE.MeshBasicMaterial({ map: irisTex });
-  const irisMesh = new THREE.Mesh(new THREE.CircleGeometry(0.042, 28), irisMat);
-  irisGroup.add(irisMesh);
+  let irisMesh: THREE.Mesh;
+  if (isBrowserWebGL) {
+    const irisTex = createIrisDataTexture(irisColorHex);
+    const irisMat = new THREE.MeshBasicMaterial({ map: irisTex });
+    irisMesh = new THREE.Mesh(new THREE.CircleGeometry(0.042, 28), irisMat);
+    irisGroup.add(irisMesh);
+  } else {
+    const limbalColor = new THREE.Color(irisColorHex).multiplyScalar(0.38);
+    const innerColor = new THREE.Color(irisColorHex).lerp(new THREE.Color(0xffffff), 0.22);
+
+    irisMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(0.042, 24),
+      new THREE.MeshBasicMaterial({ color: limbalColor })
+    );
+    irisGroup.add(irisMesh);
+
+    const midIris = new THREE.Mesh(
+      new THREE.CircleGeometry(0.036, 24),
+      new THREE.MeshBasicMaterial({ color: irisColorHex })
+    );
+    midIris.position.z = 0.001;
+    irisGroup.add(midIris);
+
+    const brightIris = new THREE.Mesh(
+      new THREE.CircleGeometry(0.028, 22),
+      new THREE.MeshBasicMaterial({ color: innerColor })
+    );
+    brightIris.position.set(0, -0.002, 0.002);
+    irisGroup.add(brightIris);
+
+    const pupil = new THREE.Mesh(
+      new THREE.CircleGeometry(0.0175, 20),
+      new THREE.MeshBasicMaterial({ color: 0x0c1220 })
+    );
+    pupil.position.z = 0.003;
+    irisGroup.add(pupil);
+  }
 
   // Specular Catchlights
   const catchMat = new THREE.MeshBasicMaterial({ color: 0xFFFFFF });

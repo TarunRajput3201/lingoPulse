@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { CharacterId, CharacterMood, CHARACTER_PROFILES } from '../Character3DRegistry';
 import { ENVIRONMENT_3D } from '../../../constants/theme';
 import {
-  getToonGradientTexture,
+  createStylizedMaterial,
+  disposeObject3D,
   createSculptedHeadGeometry,
   createSculptedTorsoGeometry,
   attachFacialAnatomy,
@@ -883,8 +884,21 @@ function buildCharacterRig(
     };
     const baseDispose = rig.dispose;
     rig.dispose = () => {
-      baseDispose();
-      environment.dispose();
+      try {
+        baseDispose();
+        environment.dispose();
+        disposeObject3D(root);
+        scene.clear();
+      } catch {}
+    };
+  } else {
+    const baseDispose = rig.dispose;
+    rig.dispose = () => {
+      try {
+        baseDispose();
+        disposeObject3D(root);
+        scene.clear();
+      } catch {}
     };
   }
 
@@ -928,16 +942,12 @@ function buildMayaRig(
   pedestal: THREE.Group,
   particles: THREE.Points
 ): RigInstance {
-  const toonGrad = getToonGradientTexture(6);
   const skinColor = 0xFAD2B4;
 
-  const skinMat = new THREE.MeshToonMaterial({ color: skinColor, gradientMap: toonGrad });
-  const hairMat = new THREE.MeshToonMaterial({ color: 0x4A2518, gradientMap: toonGrad });
-  const blazerMat = new THREE.MeshToonMaterial({
-    color: new THREE.Color(profile.accentColor),
-    gradientMap: toonGrad,
-  });
-  const shirtMat = new THREE.MeshToonMaterial({ color: 0xFFFFFF, gradientMap: toonGrad });
+  const skinMat = createStylizedMaterial(skinColor);
+  const hairMat = createStylizedMaterial(0x4A2518);
+  const blazerMat = createStylizedMaterial(new THREE.Color(profile.accentColor));
+  const shirtMat = createStylizedMaterial(0xFFFFFF);
   const goldTrimMat = new THREE.MeshStandardMaterial({
     color: 0xF59E0B,
     roughness: 0.22,
@@ -1210,16 +1220,12 @@ function buildLeoRig(
   pedestal: THREE.Group,
   particles: THREE.Points
 ): RigInstance {
-  const toonGrad = getToonGradientTexture(6);
   const skinColor = 0xEAB796;
 
-  const skinMat = new THREE.MeshToonMaterial({ color: skinColor, gradientMap: toonGrad });
-  const jacketMat = new THREE.MeshToonMaterial({
-    color: new THREE.Color(profile.accentColor),
-    gradientMap: toonGrad,
-  });
-  const hoodTrimMat = new THREE.MeshToonMaterial({ color: 0xFFFFFF, gradientMap: toonGrad });
-  const hairMat = new THREE.MeshToonMaterial({ color: 0x1E293B, gradientMap: toonGrad });
+  const skinMat = createStylizedMaterial(skinColor);
+  const jacketMat = createStylizedMaterial(new THREE.Color(profile.accentColor));
+  const hoodTrimMat = createStylizedMaterial(0xFFFFFF);
+  const hairMat = createStylizedMaterial(0x1E293B);
   const darkMetalMat = new THREE.MeshStandardMaterial({
     color: 0x0F172A,
     roughness: 0.25,
@@ -1466,16 +1472,12 @@ function buildElenaRig(
   pedestal: THREE.Group,
   particles: THREE.Points
 ): RigInstance {
-  const toonGrad = getToonGradientTexture(6);
   const skinColor = 0xF7D2B6;
 
-  const skinMat = new THREE.MeshToonMaterial({ color: skinColor, gradientMap: toonGrad });
-  const sweaterMat = new THREE.MeshToonMaterial({
-    color: new THREE.Color(profile.accentColor),
-    gradientMap: toonGrad,
-  });
-  const scarfMat = new THREE.MeshToonMaterial({ color: 0xFDE047, gradientMap: toonGrad });
-  const hairMat = new THREE.MeshToonMaterial({ color: 0x5C3317, gradientMap: toonGrad });
+  const skinMat = createStylizedMaterial(skinColor);
+  const sweaterMat = createStylizedMaterial(new THREE.Color(profile.accentColor));
+  const scarfMat = createStylizedMaterial(0xFDE047);
+  const hairMat = createStylizedMaterial(0x5C3317);
   const tabletMat = new THREE.MeshStandardMaterial({ color: 0x0F172A, roughness: 0.2, metalness: 0.8 });
   const screenGlowMat = new THREE.MeshStandardMaterial({
     color: 0x38BDF8,
@@ -1673,20 +1675,16 @@ function buildKaelRig(
   pedestal: THREE.Group,
   particles: THREE.Points
 ): RigInstance {
-  const toonGrad = getToonGradientTexture(6);
   const skinColor = 0xF3C9AC;
 
-  const skinMat = new THREE.MeshToonMaterial({ color: skinColor, gradientMap: toonGrad });
-  const armorMat = new THREE.MeshToonMaterial({
-    color: new THREE.Color(profile.accentColor),
-    gradientMap: toonGrad,
-  });
+  const skinMat = createStylizedMaterial(skinColor);
+  const armorMat = createStylizedMaterial(new THREE.Color(profile.accentColor));
   const darkPlateMat = new THREE.MeshStandardMaterial({
     color: 0x1E1B4B,
     roughness: 0.25,
     metalness: 0.78,
   });
-  const hairMat = new THREE.MeshToonMaterial({ color: 0x312E81, gradientMap: toonGrad });
+  const hairMat = createStylizedMaterial(0x312E81);
   const hudFrameMat = new THREE.MeshStandardMaterial({
     color: 0x38BDF8,
     emissive: 0x0EA5E9,
@@ -1897,9 +1895,8 @@ function buildPipRig(
   pedestal: THREE.Group,
   particles: THREE.Points
 ): RigInstance {
-  const toonGrad = getToonGradientTexture(6);
-  const enamelMat = new THREE.MeshToonMaterial({ color: 0xF8FAFC, gradientMap: toonGrad });
-  const tealTrimMat = new THREE.MeshToonMaterial({ color: 0x10B981, gradientMap: toonGrad });
+  const enamelMat = createStylizedMaterial(0xF8FAFC, { roughness: 0.16, metalness: 0.18 });
+  const tealTrimMat = createStylizedMaterial(0x10B981, { roughness: 0.25 });
   const chromeMat = new THREE.MeshStandardMaterial({
     color: 0xCBD5E1,
     roughness: 0.14,

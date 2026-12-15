@@ -12,7 +12,7 @@ export default function RootIndex() {
   const hasNavigatedRef = useRef(false);
 
   const performNavigation = useCallback(() => {
-    if (hasNavigatedRef.current) return;
+    if (isLoading || hasNavigatedRef.current) return;
 
     try {
       if (!token || !user) {
@@ -29,7 +29,7 @@ export default function RootIndex() {
       console.warn('[RootIndex] Navigation error, allowing retry:', e);
       hasNavigatedRef.current = false;
     }
-  }, [token, user, router]);
+  }, [isLoading, token, user, router]);
 
   // Main transition effect
   useEffect(() => {
@@ -52,8 +52,9 @@ export default function RootIndex() {
     };
   }, [isLoading, performNavigation]);
 
-  // Fail-safe watchdog: Guarantee manual continue button appears if screen doesn't transition within 1.2s
+  // Fail-safe watchdog: Guarantee manual continue button appears if screen doesn't transition after auth resolves
   useEffect(() => {
+    if (isLoading) return;
     const watchdog = setTimeout(() => {
       if (!hasNavigatedRef.current) {
         performNavigation();
@@ -62,7 +63,7 @@ export default function RootIndex() {
     }, 1200);
 
     return () => clearTimeout(watchdog);
-  }, [performNavigation]);
+  }, [isLoading, performNavigation]);
 
   const handleManualPress = () => {
     hasNavigatedRef.current = false;

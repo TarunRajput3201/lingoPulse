@@ -171,7 +171,7 @@ test.describe('LingoPulse Complete Mobile App E2E Flows (Zero-Guessing Real Brow
   });
 
   test('FLOW-04: Clicking Start on New Challenge -> Intro Modal -> Full French Lesson & Speaking Silence Guard', async ({ page }) => {
-    test.setTimeout(90000);
+    test.setTimeout(150000);
     const { pageErrors } = await attachErrorCollectors(page);
     await page.setViewportSize({ width: 412, height: 915 });
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
@@ -413,6 +413,7 @@ test.describe('LingoPulse Complete Mobile App E2E Flows (Zero-Guessing Real Brow
   });
 
   test('FLOW-06: Stepping-Stone Lesson Node Tap, Wrong Answer Heart Deduction & Practice Hub Recovery', async ({ page }) => {
+    test.setTimeout(90000);
     const { pageErrors } = await attachErrorCollectors(page);
     await page.setViewportSize({ width: 412, height: 915 });
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });

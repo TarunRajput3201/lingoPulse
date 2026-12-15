@@ -93,8 +93,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loadSession = async () => {
     try {
-      const savedToken = await StorageService.getToken();
-      const savedUser = await StorageService.getUserCache();
+      const [savedToken, savedUser, storedKnown] = await Promise.all([
+        StorageService.getToken(),
+        StorageService.getUserCache(),
+        StorageService.getItem('lingopulse_active_known_lang'),
+      ]);
 
       if (savedUser) {
         const isGuest = savedUser.role === 'guest' || Boolean(savedUser.isGuest);
@@ -136,7 +139,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           savedUser.nextHeartInSeconds = 0;
         }
 
-        const storedKnown = await StorageService.getItem('lingopulse_active_known_lang');
         if (storedKnown && (!savedUser.nativeLanguage || savedUser.nativeLanguage === 'en')) {
           savedUser.nativeLanguage = storedKnown;
         }
@@ -145,21 +147,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         setUser(savedUser);
         setToken(savedToken || (savedUser.isGuest ? 'local-guest-token' : 'local-token'));
-        await StorageService.setUserCache(savedUser);
+        StorageService.setUserCache(savedUser).catch(() => {});
       } else if (savedToken && !savedToken.startsWith('local-guest')) {
-        const storedKnown = await StorageService.getItem('lingopulse_active_known_lang');
         setToken(savedToken);
         const fallbackProfile = createLocalProfile('learner@lingopulse.local', 'Learner', 'learner', false);
         if (storedKnown) fallbackProfile.nativeLanguage = storedKnown;
         setUser(fallbackProfile);
       } else {
         // Fresh install guest: 10 hearts
-        const storedKnown = await StorageService.getItem('lingopulse_active_known_lang');
         const guestProfile = createLocalProfile('guest@lingopulse.local', 'Guest Learner', 'guest', true);
         if (storedKnown) guestProfile.nativeLanguage = storedKnown;
         setUser(guestProfile);
         setToken('local-guest-token');
-        await StorageService.setUserCache(guestProfile);
+        StorageService.setUserCache(guestProfile).catch(() => {});
       }
 
       // Transition immediately - zero wait time!
@@ -238,8 +238,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     const watchdogTimer = setTimeout(() => {
+      setUser((prev) => prev || createLocalProfile('guest@lingopulse.local', 'Guest Learner', 'guest', true));
+      setToken((prev) => prev || 'local-guest-token');
       setIsLoading(false);
-    }, 1000);
+    }, 3000);
 
     loadSession()
       .finally(() => {

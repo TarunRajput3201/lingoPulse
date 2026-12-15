@@ -136,7 +136,7 @@ export default function RootLayout() {
                 name="lesson/[id]"
                 options={{
                   headerShown: false,
-                  presentation: 'fullScreenModal',
+                  presentation: 'card',
                   gestureEnabled: false,
                 }}
               />

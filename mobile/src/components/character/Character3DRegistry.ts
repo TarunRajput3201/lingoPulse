@@ -868,16 +868,16 @@ export const MULTILINGUAL_QUOTES: Record<string, Record<CharacterId, CharacterQu
     pip: {
       intro: [
         'Bip-bip! Pip è carico per imparare l’italiano!',
-        'Dammi il cinque! Inizia una lezione spettacolare.',
+        'Dammi il cinque! Forza, inizia una lezione spettacolare.',
         'Pip è qui per aiutarti! Raccogliamo punti!',
       ],
       correct: [
         'BIP! Pip fa una giravolta di vittoria! ⭐',
         'Batti il cinque con due mani robotiche!',
-        'Oggi sei imbattibile! Super combo!',
+        'Oggi sei imbattibile! Super combo, bravo!',
       ],
       mistake: [
-        'Pip ti presta energia di riserva! Riprova!',
+        'Pip ti dà energia di riserva! Forza, riprova!',
         'Nessun problema! Pip crede in te al 100%! 💖',
         'Respira a fondo, la prossima sarà perfetta!',
       ],

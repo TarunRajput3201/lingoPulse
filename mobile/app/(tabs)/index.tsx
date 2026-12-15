@@ -192,10 +192,19 @@ export default function HomeScreen() {
     }
   };
 
+  const isStartingLessonRef = useRef(false);
+
   const handleStartLesson = (lessonId: string) => {
+    if (isStartingLessonRef.current) return;
+    isStartingLessonRef.current = true;
     const targetId = selectedLessonModal?.staticId || lessonId;
+    SoundService.stopSpeaking().catch(() => {});
     setSelectedLessonModal(null);
-    router.push(`/lesson/${targetId}`);
+    // Allow Android Dialog + CharacterIntroModal GLView surface to detach cleanly before pushing LessonScreen
+    setTimeout(() => {
+      isStartingLessonRef.current = false;
+      router.push(`/lesson/${targetId}`);
+    }, 150);
   };
 
   // Find next actionable lesson

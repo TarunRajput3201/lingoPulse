@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, Pressable, Animated } from 'react-native';
-import { Mic, Volume2, AlertCircle, CheckCircle, MicOff, RefreshCw } from 'lucide-react-native';
+import { View, Text, StyleSheet, Pressable, Animated, Platform } from 'react-native';
+import { Mic, Volume2, AlertCircle, CheckCircle, MicOff, RefreshCw, Sparkles } from 'lucide-react-native';
 import { COLORS, RADII, SHADOWS, TYPOGRAPHY } from '../../constants/theme';
 import { SoundService } from '../../services/soundService';
 import { HapticsService } from '../../services/hapticsService';
@@ -286,16 +286,33 @@ export const SpeakingExercise: React.FC<SpeakingExerciseProps> = ({
         </Text>
       )}
 
-      {/* Pronunciation Coach Leo Badge */}
+      {/* Pronunciation Coach Badge (avoids duplicate native GLView while main 3D coach is active above) */}
       <View style={styles.pipAssistBadge}>
-        <CharacterView
-          character="pip"
-          mood="idle"
-          size={36}
-          roundMask={true}
-          interactive={false}
-          targetLanguage={targetLanguage}
-        />
+        {Platform.OS === 'web' ? (
+          <CharacterView
+            character="pip"
+            mood="idle"
+            size={36}
+            roundMask={true}
+            interactive={false}
+            targetLanguage={targetLanguage}
+          />
+        ) : (
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: '#E0F2FE',
+              borderWidth: 2,
+              borderColor: '#38BDF8',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Sparkles size={18} color="#0284C7" />
+          </View>
+        )}
         <Text style={styles.pipAssistText}>
           {isRecording
             ? 'Pip is listening to your native cadence...'
