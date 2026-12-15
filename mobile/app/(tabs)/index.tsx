@@ -51,6 +51,16 @@ export default function HomeScreen() {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [isScreenFocused, setIsScreenFocused] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsScreenFocused(true);
+      return () => {
+        setIsScreenFocused(false);
+      };
+    }, [])
+  );
   const [courseData, setCourseData] = useState<any>(null);
   const [units, setUnits] = useState<any[]>([]);
   const [currentLessonId, setCurrentLessonId] = useState<string | null>(null);
@@ -243,6 +253,7 @@ export default function HomeScreen() {
             roundMask={false}
             interactive={true}
             targetLanguage={targetLang}
+            paused={!isScreenFocused}
           />
           <View style={{ marginLeft: 12, flex: 1 }}>
             <Text style={styles.learnerTitle}>

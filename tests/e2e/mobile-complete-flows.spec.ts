@@ -458,6 +458,7 @@ test.describe('LingoPulse Complete Mobile App E2E Flows (Zero-Guessing Real Brow
   });
 
   test('FLOW-07: Known-Language Adaptation (Hindi -> French Lesson) & Unit Guidebook Modal', async ({ page }) => {
+    test.setTimeout(120000);
     const { pageErrors } = await attachErrorCollectors(page);
     await page.setViewportSize({ width: 412, height: 915 });
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });

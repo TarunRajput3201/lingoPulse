@@ -40,6 +40,7 @@ export interface CharacterViewProps {
   autoSpeakMessage?: boolean;
   environmentType?: EnvironmentType;
   targetLanguage?: string;
+  paused?: boolean;
 }
 
 export const CharacterView: React.FC<CharacterViewProps> = ({
@@ -61,6 +62,7 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
   autoSpeakMessage = false,
   environmentType = 'auto',
   targetLanguage = 'es',
+  paused = false,
 }) => {
   const [currentMood, setCurrentMood] = useState<CharacterMood>(initialMood || 'idle');
   const [activeMessage, setActiveMessage] = useState<string | undefined>(initialMessage);
@@ -200,6 +202,7 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
           themeMode={themeMode}
           showStage={showStage}
           environmentType={environmentType}
+          paused={paused}
         />
 
         {/* Floating Emotion Badge (Optional) */}

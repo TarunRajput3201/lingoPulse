@@ -20,6 +20,7 @@ export interface Realtime3DCharacterProps {
   themeMode?: 'daylight' | 'evening' | 'celebration';
   showStage?: boolean;
   environmentType?: EnvironmentType;
+  paused?: boolean;
 }
 
 /**

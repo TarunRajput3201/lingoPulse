@@ -21,6 +21,7 @@ export interface Realtime3DCharacterProps {
   themeMode?: 'daylight' | 'evening' | 'celebration';
   showStage?: boolean;
   environmentType?: EnvironmentType;
+  paused?: boolean;
 }
 
 /**
@@ -39,18 +40,52 @@ export const Realtime3DCharacter: React.FC<Realtime3DCharacterProps> = ({
   themeMode = 'daylight',
   showStage = true,
   environmentType = 'auto',
+  paused = false,
 }) => {
   const [glReady, setGlReady] = useState<boolean>(false);
   const [glFailed, setGlFailed] = useState<boolean>(false);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const rigRef = useRef<RigInstance | null>(null);
   const animFrameRef = useRef<number | null>(null);
+  const renderLoopRef = useRef<(() => void) | null>(null);
+  const glAspectRef = useRef<number>(1);
   const isSpeakingRef = useRef<boolean>(false);
   const isDestroyedRef = useRef<boolean>(false);
 
   // Dynamic prop refs so animation loop responds instantly without recreating WebGL context
   const moodRef = useRef<CharacterMood>(mood);
   moodRef.current = mood;
+  const pausedRef = useRef<boolean>(paused);
+  pausedRef.current = paused;
+
+  useEffect(() => {
+    if (!paused && renderLoopRef.current && animFrameRef.current === null && !isDestroyedRef.current) {
+      animFrameRef.current = requestAnimationFrame(renderLoopRef.current);
+    }
+  }, [paused]);
+
+  useEffect(() => {
+    if (!sceneRef.current || !rendererRef.current || isDestroyedRef.current) return;
+    try {
+      if (rigRef.current) {
+        rigRef.current.dispose();
+        rigRef.current = null;
+      }
+      const next = createCharacter3DScene(character, themeMode, environmentType);
+      next.camera.aspect = glAspectRef.current || 1;
+      next.camera.updateProjectionMatrix();
+      if (!showStage && next.rig.pedestal) {
+        next.rig.pedestal.visible = false;
+      }
+      sceneRef.current = next.scene;
+      cameraRef.current = next.camera;
+      rigRef.current = next.rig;
+    } catch (swapErr) {
+      console.warn('[Realtime3DCharacter.native] Scene swap error:', swapErr);
+    }
+  }, [character, themeMode, showStage, environmentType]);
 
   // Parallax Tilt Values
   const targetRotX = useRef<number>(0);
@@ -170,9 +205,13 @@ export const Realtime3DCharacter: React.FC<Realtime3DCharacterProps> = ({
         rendererRef.current = renderer;
 
         // Construct Genuine 3D Scene, Camera & Articulated Humanoid Rig
+        const aspect = bufferWidth / Math.max(1, bufferHeight);
+        glAspectRef.current = aspect;
         const { scene, camera, rig } = createCharacter3DScene(character, themeMode, environmentType);
-        camera.aspect = bufferWidth / bufferHeight;
+        camera.aspect = aspect;
         camera.updateProjectionMatrix();
+        sceneRef.current = scene;
+        cameraRef.current = camera;
         rigRef.current = rig;
 
         if (!showStage && rig.pedestal) {
@@ -195,9 +234,24 @@ export const Realtime3DCharacter: React.FC<Realtime3DCharacterProps> = ({
 
         // 60 FPS Native OpenGL Animation Render Loop
         const renderLoop = () => {
-          if (!isExglContextAlive()) return;
+          if (!isExglContextAlive()) {
+            animFrameRef.current = null;
+            return;
+          }
+          if (pausedRef.current) {
+            animFrameRef.current = null;
+            return;
+          }
 
           try {
+            const activeRig = rigRef.current;
+            const activeScene = sceneRef.current;
+            const activeCamera = cameraRef.current;
+            if (!activeRig || !activeScene || !activeCamera) {
+              animFrameRef.current = requestAnimationFrame(renderLoop);
+              return;
+            }
+
             const nowMs = Date.now();
             const delta = Math.min((nowMs - lastMs) / 1000, 0.1);
             const elapsedTime = (nowMs - startMs) / 1000;
@@ -206,15 +260,21 @@ export const Realtime3DCharacter: React.FC<Realtime3DCharacterProps> = ({
             // Smooth Parallax Rig Tilt
             curRotX.current += (targetRotX.current - curRotX.current) * 0.1;
             curRotY.current += (targetRotY.current - curRotY.current) * 0.1;
-            rig.root.rotation.x = curRotX.current;
-            rig.root.rotation.y = curRotY.current;
+            activeRig.root.rotation.x = curRotX.current;
+            activeRig.root.rotation.y = curRotY.current;
 
             // Update rig kinematics, breathing, eye-blink & phoneme mouth sync
-            rig.update(delta, elapsedTime, isSpeakingRef.current, moodRef.current);
+            activeRig.update(delta, elapsedTime, isSpeakingRef.current, moodRef.current);
 
-            if (!isExglContextAlive()) return;
-            renderer.render(scene, camera);
-            if (!isExglContextAlive()) return;
+            if (!isExglContextAlive()) {
+              animFrameRef.current = null;
+              return;
+            }
+            renderer.render(activeScene, activeCamera);
+            if (!isExglContextAlive()) {
+              animFrameRef.current = null;
+              return;
+            }
             gl.endFrameEXP();
 
             if (!firstFrameShown) {
@@ -222,22 +282,30 @@ export const Realtime3DCharacter: React.FC<Realtime3DCharacterProps> = ({
               setGlReady(true);
             }
 
-            if (isExglContextAlive()) {
+            if (isExglContextAlive() && !pausedRef.current) {
               animFrameRef.current = requestAnimationFrame(renderLoop);
+            } else {
+              animFrameRef.current = null;
             }
           } catch (frameErr) {
             console.warn('[Realtime3DCharacter.native] Frame render error, switching to fallback:', frameErr);
+            animFrameRef.current = null;
             setGlFailed(true);
           }
         };
 
-        animFrameRef.current = requestAnimationFrame(renderLoop);
+        renderLoopRef.current = renderLoop;
+        if (!pausedRef.current) {
+          animFrameRef.current = requestAnimationFrame(renderLoop);
+        }
       } catch (err) {
         console.warn('[Realtime3DCharacter.native] GL initialization error:', err);
         setGlFailed(true);
       }
     },
-    [character, themeMode, showStage, environmentType, size]
+    // Keep GLView context persistent across character/theme/env changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [size]
   );
 
   const profile = CHARACTER_PROFILES[character] || CHARACTER_PROFILES.maya;
@@ -256,7 +324,7 @@ export const Realtime3DCharacter: React.FC<Realtime3DCharacterProps> = ({
       >
         {!glFailed && (
           <GLView
-            key={`${character}-${themeMode}-${environmentType}`}
+            key="persistent-native-glview"
             style={{ width: size, height: size }}
             onContextCreate={onContextCreate}
           />
