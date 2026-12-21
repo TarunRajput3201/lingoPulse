@@ -35,6 +35,7 @@ import { HeaderBar } from '../../src/components/HeaderBar';
 import { Button3D } from '../../src/components/Button3D';
 import { CharacterView } from '../../src/components/character/CharacterView';
 import { WorldEnvironmentType } from '../../src/components/character/models/Environment3DBuilder';
+import { WorldMap3D, WorldDestination } from '../../src/components/world/WorldMap3D';
 import { CharacterIntroModal } from '../../src/components/character/CharacterIntroModal';
 import { KnownLanguagePickerModal } from '../../src/components/KnownLanguagePickerModal';
 import { getCharacterQuote } from '../../src/components/character/Character3DRegistry';
@@ -52,6 +53,8 @@ export default function HomeScreen() {
   const { width: screenWidth } = useWindowDimensions();
   const { user, token, isLoading, setKnownLanguage } = useAuth();
   const [heroEnv, setHeroEnv] = useState<WorldEnvironmentType>('classroom');
+  const [selectedDestId, setSelectedDestId] = useState<string>('village');
+  const flatListRef = useRef<FlatList>(null);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -229,6 +232,34 @@ export default function HomeScreen() {
     allLessons[0];
   const activeUnit = units.find((u) => u.lessons?.some((l: any) => l.id === activeLesson?.id)) || units[0];
 
+  const worldDestinations: WorldDestination[] = useMemo(() => {
+    const specs = [
+      { id: 'village', name: 'Beginner Village', startUnit: 1, endUnit: 8, themeColor: 0x10b981, hexColor: '#10B981', env: 'classroom' as WorldEnvironmentType },
+      { id: 'vocab', name: 'Vocabulary District', startUnit: 9, endUnit: 16, themeColor: 0x3b82f6, hexColor: '#3B82F6', env: 'city' as WorldEnvironmentType },
+      { id: 'cafe', name: 'Conversation Café', startUnit: 17, endUnit: 24, themeColor: 0xf43f5e, hexColor: '#F43F5E', env: 'cafe' as WorldEnvironmentType },
+      { id: 'grammar', name: 'Grammar Academy', startUnit: 25, endUnit: 32, themeColor: 0x8b5cf6, hexColor: '#8B5CF6', env: 'classroom' as WorldEnvironmentType },
+      { id: 'studio', name: 'Pronunciation Studio', startUnit: 33, endUnit: 40, themeColor: 0x0ea5e9, hexColor: '#0EA5E9', env: 'studio' as WorldEnvironmentType },
+      { id: 'travel', name: 'Travel & Mastery', startUnit: 41, endUnit: 50, themeColor: 0xf59e0b, hexColor: '#F59E0B', env: 'airport' as WorldEnvironmentType },
+    ];
+    return specs.map((sp) => {
+      const slice = units.filter((u) => u.unitNumber >= sp.startUnit && u.unitNumber <= sp.endUnit);
+      const lessons = slice.flatMap((u) => u.lessons || []);
+      const completedLessons = lessons.filter((l: any) => l.isCompleted).length;
+      const totalLessons = lessons.length || 40;
+      const hasCurrent = lessons.some((l: any) => l.isCurrent);
+      const hasUnlocked = lessons.some((l: any) => l.isUnlocked);
+      const status: WorldDestination['status'] =
+        lessons.length > 0 && completedLessons === lessons.length
+          ? 'completed'
+          : hasCurrent
+          ? 'active'
+          : hasUnlocked
+          ? 'unlocked'
+          : 'locked';
+      return { ...sp, status, completedLessons, totalLessons };
+    });
+  }, [units]);
+
   if (loading) {
     return <LearningPathSkeleton />;
   }
@@ -360,6 +391,38 @@ export default function HomeScreen() {
           <Text style={styles.lockedToastText}>{lockedNotice}</Text>
         </View>
       ) : null}
+
+      {/* Interactive 3D Learning World Map */}
+      <WorldMap3D
+        width={Math.min(screenWidth - 32, 680)}
+        height={285}
+        destinations={worldDestinations}
+        selectedDestinationId={selectedDestId}
+        onSelectDestination={(dest) => {
+          HapticsService.lightTap();
+          setSelectedDestId(dest.id);
+          const envByDest: Record<string, WorldEnvironmentType> = {
+            village: 'classroom',
+            vocab: 'city',
+            cafe: 'cafe',
+            grammar: 'classroom',
+            studio: 'studio',
+            travel: 'airport',
+          };
+          if (envByDest[dest.id]) setHeroEnv(envByDest[dest.id]);
+        }}
+        onEnterDestination={(dest) => {
+          HapticsService.lightTap();
+          const idx = units.findIndex((u) => u.unitNumber >= dest.startUnit);
+          if (idx >= 0) {
+            try {
+              flatListRef.current?.scrollToIndex({ index: idx, animated: true });
+            } catch {
+              // ignore out-of-range scroll
+            }
+          }
+        }}
+      />
 
       {/* 2. Level Progress Card (Real Computed Progress) */}
       <View style={styles.levelCard}>
@@ -636,7 +699,9 @@ export default function HomeScreen() {
       <HeaderBar />
 
       <FlatList
+        ref={flatListRef}
         data={units}
+        onScrollToIndexFailed={() => {}}
         keyExtractor={(item) => item.id || `unit-${item.unitNumber}`}
         renderItem={renderUnitItem}
         ListHeaderComponent={renderHeader}

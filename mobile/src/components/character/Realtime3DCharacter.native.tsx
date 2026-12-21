@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { CharacterId, CharacterMood, CHARACTER_PROFILES } from './Character3DRegistry';
 import { instantiateCharacterGLB } from './models/GLBAssetManager';
 import { CharacterAnimationController, ExtendedCharacterState } from './models/CharacterAnimationController';
-import { buildEnvironment3D, setupStudioLighting, WorldEnvironmentType } from './models/Environment3DBuilder';
+import { buildEnvironment3D, resolveEnvironmentType, setupStudioLighting, WorldEnvironmentType } from './models/Environment3DBuilder';
 import { disposeObject3D } from './models/SculptedCharacterPrimitives';
 import { SoundService } from '../../services/soundService';
 
@@ -241,7 +241,7 @@ export const Realtime3DCharacter: React.FC<Realtime3DCharacterProps> = ({
         sceneRef.current = scene;
         cameraRef.current = camera;
 
-        setupStudioLighting(scene, themeMode, false);
+        setupStudioLighting(scene, themeMode, false, resolveEnvironmentType(character, environmentType));
         await loadActiveSceneContent(scene, character, themeMode, showStage, environmentType);
 
         const startMs = Date.now();

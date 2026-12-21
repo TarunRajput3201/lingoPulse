@@ -6,12 +6,13 @@ import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { CharacterId } from '../Character3DRegistry';
 
-export type GLBModelKey = 'robot' | 'xbot' | 'soldier';
+export type GLBModelKey = 'robot' | 'xbot';
 
+// Both RobotExpressive.glb and Xbot.glb have 0 embedded raster images,
+// guaranteeing 100% safe GLB parsing in both browser WebGL and React Native Hermes expo-gl.
 const MODEL_MODULES: Record<GLBModelKey, number> = {
   robot: require('../../../../assets/models/RobotExpressive.glb'),
   xbot: require('../../../../assets/models/Xbot.glb'),
-  soldier: require('../../../../assets/models/Soldier.glb'),
 };
 
 export interface CharacterModelSpec {
@@ -29,50 +30,50 @@ export const CHARACTER_MODEL_SPECS: Record<CharacterId, CharacterModelSpec> = {
   maya: {
     modelKey: 'xbot',
     targetHeight: 1.72,
-    primaryColor: 0x0f766e, // Emerald teacher blazer
+    primaryColor: 0x10b981, // Vibrant emerald teacher suit
     secondaryColor: 0x1e293b,
-    accentColor: 0x34d399,
+    accentColor: 0x6ee7b7,
     metalness: 0.18,
-    roughness: 0.45,
+    roughness: 0.42,
     accessory: 'teacher',
   },
   leo: {
     modelKey: 'xbot',
     targetHeight: 1.76,
-    primaryColor: 0x1d4ed8, // Cobalt studio jacket
+    primaryColor: 0x2563eb, // Bright cobalt studio jacket
     secondaryColor: 0x0f172a,
     accentColor: 0x38bdf8,
     metalness: 0.22,
-    roughness: 0.4,
+    roughness: 0.38,
     accessory: 'coach',
   },
   elena: {
     modelKey: 'xbot',
     targetHeight: 1.68,
-    primaryColor: 0xbe123c, // Rose café cardigan
-    secondaryColor: 0x3f2e26,
-    accentColor: 0xfb7185,
-    metalness: 0.12,
-    roughness: 0.52,
+    primaryColor: 0xf43f5e, // Warm rose café cardigan
+    secondaryColor: 0x334155,
+    accentColor: 0xfda4af,
+    metalness: 0.15,
+    roughness: 0.46,
     accessory: 'cafe',
   },
   kael: {
-    modelKey: 'soldier',
-    targetHeight: 1.8,
-    primaryColor: 0xb45309, // Amber strategist armor
+    modelKey: 'xbot',
+    targetHeight: 1.82,
+    primaryColor: 0xf59e0b, // Bright amber strategist armor
     secondaryColor: 0x1e293b,
-    accentColor: 0xf59e0b,
-    metalness: 0.45,
-    roughness: 0.35,
+    accentColor: 0xfde047,
+    metalness: 0.42,
+    roughness: 0.32,
     accessory: 'challenger',
   },
   pip: {
     modelKey: 'robot',
     targetHeight: 1.48,
-    primaryColor: 0x6d28d9, // Violet companion shell
+    primaryColor: 0x7c3aed, // Vibrant violet companion shell
     secondaryColor: 0x1e1b4b,
-    accentColor: 0xa78bfa,
-    metalness: 0.35,
+    accentColor: 0xc4b5fd,
+    metalness: 0.32,
     roughness: 0.3,
     accessory: 'companion',
   },
@@ -131,6 +132,14 @@ async function loadGLBArrayBuffer(modelKey: GLBModelKey): Promise<ArrayBuffer> {
   if (!localUri) {
     throw new Error(`Missing localUri for native GLB asset: ${modelKey}`);
   }
+  try {
+    const res = await fetch(localUri);
+    if (res.ok) {
+      return await res.arrayBuffer();
+    }
+  } catch {
+    // Fallback to Expo FileSystem base64 read
+  }
   const b64 = await FileSystem.readAsStringAsync(localUri, {
     encoding: FileSystem.EncodingType.Base64,
   });
@@ -159,11 +168,7 @@ export function loadGLTFTemplate(modelKey: GLBModelKey): Promise<GLTF> {
 }
 
 export function preloadAllCharacterGLBs(): Promise<void> {
-  return Promise.all([
-    loadGLTFTemplate('robot'),
-    loadGLTFTemplate('xbot'),
-    loadGLTFTemplate('soldier'),
-  ]).then(() => undefined);
+  return Promise.all([loadGLTFTemplate('robot'), loadGLTFTemplate('xbot')]).then(() => undefined);
 }
 
 function findHeadBone(root: THREE.Object3D): THREE.Object3D | null {
@@ -198,31 +203,29 @@ function attachBoneFacialRig(
   headBone: THREE.Object3D,
   spec: CharacterModelSpec
 ): Omit<FacialRigHandles, 'isMorphDriven' | 'morphMeshes' | 'headBone'> {
-  // Coordinates tuned in head-bone local space (meters/scaled units after parent scale)
-  // Xbot/Soldier head bone is ~100x in Mixamo local units before root scale!
-  // Detect local bone scale relative to root so face rig fits cleanly
   const faceGroup = new THREE.Group();
   faceGroup.name = 'ProceduralBoneFacialRig';
+  faceGroup.position.set(0, 0.088, 0.11);
 
-  // Xbot/Soldier Mixamo skeletons in GLB are already in ~1.0x local bone scale (normalized by parent)
-  const boneScale = spec.modelKey === 'soldier' ? 0.12 : 1.0;
-  faceGroup.scale.setScalar(boneScale);
-  faceGroup.position.set(0, 0.085 * boneScale, 0.105 * boneScale);
-
-  const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
-  const pupilMat = new THREE.MeshStandardMaterial({
-    color: spec.accentColor,
-    emissive: spec.accentColor,
+  const eyeWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xffffff,
     emissiveIntensity: 0.25,
+    roughness: 0.2,
+  });
+  const pupilMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    emissive: spec.accentColor,
+    emissiveIntensity: 0.45,
     roughness: 0.15,
   });
   const lidMat = new THREE.MeshStandardMaterial({ color: spec.secondaryColor, roughness: 0.5 });
   const browMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
   const mouthMat = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
+    color: 0xffffff,
     emissive: spec.accentColor,
-    emissiveIntensity: 0.35,
-    roughness: 0.3,
+    emissiveIntensity: 0.55,
+    roughness: 0.25,
   });
 
   const eyelids: THREE.Mesh[] = [];
@@ -230,31 +233,31 @@ function attachBoneFacialRig(
   const pupils: THREE.Mesh[] = [];
 
   for (const side of [-1, 1]) {
-    const eyeSocket = new THREE.Mesh(new THREE.SphereGeometry(0.017, 14, 14), eyeWhiteMat);
+    const eyeSocket = new THREE.Mesh(new THREE.SphereGeometry(0.018, 14, 14), eyeWhiteMat);
     eyeSocket.position.set(side * 0.032, 0.012, 0);
     eyeSocket.scale.set(1, 1, 0.65);
     faceGroup.add(eyeSocket);
 
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 12, 12), pupilMat);
-    pupil.position.set(side * 0.032, 0.012, 0.01);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.01, 12, 12), pupilMat);
+    pupil.position.set(side * 0.032, 0.012, 0.011);
     faceGroup.add(pupil);
     pupils.push(pupil);
 
-    const eyelid = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.022, 0.024), lidMat);
-    eyelid.position.set(side * 0.032, 0.024, 0.004);
+    const eyelid = new THREE.Mesh(new THREE.BoxGeometry(0.039, 0.022, 0.024), lidMat);
+    eyelid.position.set(side * 0.032, 0.025, 0.004);
     eyelid.scale.y = 0.05;
     faceGroup.add(eyelid);
     eyelids.push(eyelid);
 
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.007, 0.012), browMat);
-    brow.position.set(side * 0.032, 0.036, 0.006);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.007, 0.012), browMat);
+    brow.position.set(side * 0.032, 0.038, 0.006);
     faceGroup.add(brow);
     eyebrows.push(brow);
   }
 
-  const mouthMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.022, 6, 12), mouthMat);
+  const mouthMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.024, 6, 12), mouthMat);
   mouthMesh.rotation.z = Math.PI / 2;
-  mouthMesh.position.set(0, -0.028, 0.005);
+  mouthMesh.position.set(0, -0.028, 0.006);
   mouthMesh.scale.set(0.35, 1, 0.7);
   faceGroup.add(mouthMesh);
 
@@ -264,15 +267,16 @@ function attachBoneFacialRig(
 }
 
 function attachCharacterAccessories(
-  modelRoot: THREE.Object3D,
   headBone: THREE.Object3D | null,
   rightHandBone: THREE.Object3D | null,
   spec: CharacterModelSpec
 ): void {
   const accentMat = new THREE.MeshStandardMaterial({
     color: spec.accentColor,
-    metalness: 0.45,
-    roughness: 0.28,
+    emissive: spec.accentColor,
+    emissiveIntensity: 0.15,
+    metalness: 0.4,
+    roughness: 0.25,
   });
   const darkMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
@@ -281,13 +285,10 @@ function attachCharacterAccessories(
   });
 
   if (spec.accessory === 'teacher' && headBone) {
-    // Stylized round glasses on Maya's head bone
     const glasses = new THREE.Group();
-    const s = 1.0;
-    glasses.scale.setScalar(s);
-    glasses.position.set(0, 0.098 * s, 0.122 * s);
+    glasses.position.set(0, 0.098, 0.125);
     for (const side of [-1, 1]) {
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0032, 8, 20), accentMat);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0035, 8, 20), accentMat);
       rim.position.set(side * 0.032, 0, 0);
       glasses.add(rim);
     }
@@ -302,15 +303,12 @@ function attachCharacterAccessories(
       rightHandBone.add(pointer);
     }
   } else if (spec.accessory === 'coach' && headBone) {
-    // Studio headphones on Leo's head bone
     const phones = new THREE.Group();
-    const s = 1.0;
-    phones.scale.setScalar(s);
-    phones.position.set(0, 0.105 * s, 0.01 * s);
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.01, 10, 24, Math.PI), darkMat);
+    phones.position.set(0, 0.105, 0.01);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.011, 10, 24, Math.PI), darkMat);
     phones.add(band);
     for (const side of [-1, 1]) {
-      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.022, 16), accentMat);
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.024, 16), accentMat);
       cup.rotation.z = Math.PI / 2;
       cup.position.set(side * 0.096, -0.015, 0);
       phones.add(cup);
@@ -320,7 +318,7 @@ function attachCharacterAccessories(
     if (rightHandBone) {
       const mic = new THREE.Group();
       const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.011, 0.16, 12), darkMat);
-      const grill = new THREE.Mesh(new THREE.SphereGeometry(0.024, 14, 14), accentMat);
+      const grill = new THREE.Mesh(new THREE.SphereGeometry(0.025, 14, 14), accentMat);
       grill.position.y = 0.09;
       mic.add(handle, grill);
       mic.position.set(0, 0.07, 0.05);
@@ -328,13 +326,10 @@ function attachCharacterAccessories(
       rightHandBone.add(mic);
     }
   } else if (spec.accessory === 'cafe' && headBone) {
-    // French beret on Elena's head bone
     const beret = new THREE.Group();
-    const s = 1.0;
-    beret.scale.setScalar(s);
-    beret.position.set(0.015 * s, 0.185 * s, -0.01 * s);
+    beret.position.set(0.015, 0.185, -0.01);
     beret.rotation.z = -0.22;
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.082, 0.045, 20), accentMat);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.082, 0.048, 20), accentMat);
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.025, 8), darkMat);
     stem.position.y = 0.03;
     beret.add(cap, stem);
@@ -346,18 +341,17 @@ function attachCharacterAccessories(
       rightHandBone.add(cup);
     }
   } else if (spec.accessory === 'challenger' && headBone) {
-    // Tactical glowing visor badge on Kael
     const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.035, 0.05),
+      new THREE.BoxGeometry(0.145, 0.036, 0.05),
       new THREE.MeshStandardMaterial({
         color: spec.accentColor,
         emissive: spec.accentColor,
-        emissiveIntensity: 0.55,
+        emissiveIntensity: 0.6,
         metalness: 0.6,
         roughness: 0.2,
       })
     );
-    visor.position.set(0, 0.08, 0.1);
+    visor.position.set(0, 0.1, 0.108);
     headBone.add(visor);
   }
 }
@@ -391,10 +385,9 @@ export async function instantiateCharacterGLB(characterId: CharacterId): Promise
         morphMeshes.push(mesh);
       }
 
-      // Clone material so each character has an isolated PBR palette
       if (mesh.material) {
         const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        const updated = materials.map((mat, idx) => {
+        const updated = materials.map((mat) => {
           const clonedMat = mat.clone();
           if (clonedMat instanceof THREE.MeshStandardMaterial) {
             const matName = (clonedMat.name || '').toLowerCase();
@@ -407,17 +400,16 @@ export async function instantiateCharacterGLB(characterId: CharacterId): Promise
                 clonedMat.color.setHex(spec.secondaryColor);
               }
             } else if (spec.modelKey === 'xbot') {
-              if (idx === 0 || matName.includes('beta_surface') || matName.includes('surface')) {
+              // Xbot.glb uses Beta_Joints_MAT (joints) and asdf1:Beta_HighLimbsGeoSG2 (armor/limbs)
+              if (matName.includes('joints')) {
+                clonedMat.color.setHex(spec.secondaryColor);
+                clonedMat.metalness = 0.45;
+                clonedMat.roughness = 0.35;
+              } else {
                 clonedMat.color.setHex(spec.primaryColor);
                 clonedMat.metalness = spec.metalness;
                 clonedMat.roughness = spec.roughness;
-              } else {
-                clonedMat.color.setHex(spec.secondaryColor);
               }
-            } else if (spec.modelKey === 'soldier') {
-              // Preserve soldier's baked texture while tinting armor tone
-              clonedMat.color.lerp(new THREE.Color(spec.primaryColor), 0.35);
-              clonedMat.metalness = Math.max(clonedMat.metalness, spec.metalness * 0.6);
             }
           }
           return clonedMat;
@@ -443,11 +435,6 @@ export async function instantiateCharacterGLB(characterId: CharacterId): Promise
   clonedScene.position.x -= center.x;
   clonedScene.position.z -= center.z;
   clonedScene.position.y -= scaledBox.min.y;
-
-  // Soldier faces -Z by default in Three.js example GLB; orient all characters toward +Z camera
-  if (spec.modelKey === 'soldier') {
-    clonedScene.rotation.y = Math.PI;
-  }
 
   const headBone = findHeadBone(clonedScene);
   const rightHandBone = findRightHandBone(clonedScene);
@@ -483,7 +470,7 @@ export async function instantiateCharacterGLB(characterId: CharacterId): Promise
     };
   }
 
-  attachCharacterAccessories(clonedScene, headBone, rightHandBone, spec);
+  attachCharacterAccessories(headBone, rightHandBone, spec);
 
   return {
     root,

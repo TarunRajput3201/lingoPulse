@@ -88,9 +88,19 @@ test.describe('Genuine Rigged GLB 3D Characters, Orbit & Responsive Stage Suite'
     expect(bones).toBeGreaterThanOrEqual(43);
     expect(clips).toBeGreaterThanOrEqual(4);
 
-    // Screenshot 1: Front / Classroom
+    // Verify Interactive 3D Learning World Map is also rendered with 6 destinations
+    const worldCanvas = page.locator('[data-testid="world-map-3d-canvas"]').first();
+    await expect(worldCanvas).toBeVisible({ timeout: 20000 });
+    await expect(worldCanvas).toHaveAttribute('data-ready', 'true', { timeout: 20000 });
+    expect(Number(await worldCanvas.getAttribute('data-destinations'))).toBe(6);
+
+    // Screenshot 1: Front / Classroom + 3D World Map
     await page.waitForTimeout(700);
     await page.screenshot({ path: path.join(EVIDENCE_DIR, 'glb-home-mobile-front.png') });
+    await worldCanvas.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(EVIDENCE_DIR, 'glb-home-world-map.png') });
+    await canvas.scrollIntoViewIfNeeded();
 
     // Orbit 360° camera drag across the canvas
     const box = await canvas.boundingBox();

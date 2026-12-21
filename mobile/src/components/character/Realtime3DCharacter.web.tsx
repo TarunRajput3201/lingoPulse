@@ -5,7 +5,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CharacterId, CharacterMood, CHARACTER_PROFILES } from './Character3DRegistry';
 import { instantiateCharacterGLB } from './models/GLBAssetManager';
 import { CharacterAnimationController, ExtendedCharacterState } from './models/CharacterAnimationController';
-import { buildEnvironment3D, setupStudioLighting, WorldEnvironmentType } from './models/Environment3DBuilder';
+import { buildEnvironment3D, resolveEnvironmentType, setupStudioLighting, WorldEnvironmentType } from './models/Environment3DBuilder';
 import { disposeObject3D } from './models/SculptedCharacterPrimitives';
 import { SoundService } from '../../services/soundService';
 
@@ -119,7 +119,7 @@ export const Realtime3DCharacter: React.FC<Realtime3DCharacterProps> = ({
       camera.position.set(0.25, 1.25, 3.15);
     }
 
-    setupStudioLighting(scene, themeMode, true);
+    setupStudioLighting(scene, themeMode, true, resolveEnvironmentType(character, environmentType));
 
     if (showStage) {
       env3d = buildEnvironment3D(character, environmentType, themeMode);
