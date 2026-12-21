@@ -18,14 +18,17 @@ import {
   CHARACTER_PROFILES,
   getCharacterQuote,
 } from './Character3DRegistry';
-import { EnvironmentType } from './models/Character3DRig';
+import { WorldEnvironmentType } from './models/Environment3DBuilder';
+import { ExtendedCharacterState } from './models/CharacterAnimationController';
 import { Realtime3DCharacter } from './Realtime3DCharacter';
 
 export interface CharacterViewProps {
   character?: CharacterId;
   pose?: string;
-  mood?: CharacterMood;
+  mood?: CharacterMood | ExtendedCharacterState;
   size?: number;
+  width?: number;
+  height?: number;
   message?: string;
   messagePosition?: 'top' | 'right' | 'left' | 'bottom';
   interactive?: boolean;
@@ -38,16 +41,21 @@ export interface CharacterViewProps {
   themeMode?: 'daylight' | 'evening' | 'celebration';
   emotionBadge?: 'star' | 'flame' | 'sparkle' | 'heart' | 'lightbulb';
   autoSpeakMessage?: boolean;
-  environmentType?: EnvironmentType;
+  environmentType?: WorldEnvironmentType;
   targetLanguage?: string;
   paused?: boolean;
+  cameraPreset?: 'portrait' | 'fullBody' | 'threeQuarter';
+  enableOrbit?: boolean;
+  reducedMotion?: boolean;
 }
 
 export const CharacterView: React.FC<CharacterViewProps> = ({
   character = 'maya',
   pose,
   mood: initialMood,
-  size = 130,
+  size = 160,
+  width,
+  height,
   message: initialMessage,
   messagePosition = 'top',
   interactive = true,
@@ -63,8 +71,11 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
   environmentType = 'auto',
   targetLanguage = 'es',
   paused = false,
+  cameraPreset = 'fullBody',
+  enableOrbit = true,
+  reducedMotion = false,
 }) => {
-  const [currentMood, setCurrentMood] = useState<CharacterMood>(initialMood || 'idle');
+  const [currentMood, setCurrentMood] = useState<CharacterMood | ExtendedCharacterState>(initialMood || 'idle');
   const [activeMessage, setActiveMessage] = useState<string | undefined>(initialMessage);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
 
@@ -135,7 +146,7 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
 
     // Trigger spontaneous cheerful quote in active learning language if no message is pinned
     if (!initialMessage) {
-      const quote = getCharacterQuote(character, currentMood, targetLanguage);
+      const quote = getCharacterQuote(character, currentMood as CharacterMood, targetLanguage);
       setActiveMessage(quote);
       SoundService.speak(quote, { lang: targetLanguage }).catch(() => {});
     }
@@ -197,12 +208,17 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
           character={character}
           mood={currentMood}
           size={size}
+          width={width}
+          height={height}
           interactive={interactive}
           onPress={handlePress}
           themeMode={themeMode}
           showStage={showStage}
           environmentType={environmentType}
           paused={paused}
+          cameraPreset={cameraPreset}
+          enableOrbit={enableOrbit}
+          reducedMotion={reducedMotion}
         />
 
         {/* Floating Emotion Badge (Optional) */}

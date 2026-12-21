@@ -105,7 +105,7 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LingoPulse-v1.0.6-apk
+          name: LingoPulse-v1.0.7-apk
           path: mobile/android/app/build/outputs/apk/*/*.apk
           retention-days: 14
 
@@ -115,6 +115,7 @@ jobs:
           # Alias across all standard release filenames so direct download links NEVER fail with 404
           for f in mobile/android/app/build/outputs/apk/*/*.apk; do
             if [ -f "$f" ]; then
+              cp "$f" release_assets/LingoPulse-v1.0.7.apk
               cp "$f" release_assets/LingoPulse-v1.0.6.apk
               cp "$f" release_assets/LingoPulse-v1.0.5.apk
               cp "$f" release_assets/LingoPulse-v1.0.4.apk
@@ -123,7 +124,7 @@ jobs:
               cp "$f" release_assets/LingoPulse-v1.0.1.apk
               cp "$f" release_assets/LingoPulse-v1.0.0.apk
               cp "$f" release_assets/LingoPulse.apk
-              echo "Staged $(basename "$f") as LingoPulse-v1.0.6.apk .. LingoPulse.apk"
+              echo "Staged $(basename "$f") as LingoPulse-v1.0.7.apk .. LingoPulse.apk"
               break
             fi
           done
@@ -133,9 +134,10 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.6
-          name: "LingoPulse v1.0.6 - Smooth 3D Lifecycle & Full-Suite E2E Verification"
+          tag_name: v1.0.7
+          name: "LingoPulse v1.0.7 - Genuine Rigged GLB 3D Characters, 360° Orbit & Learning World"
           files: |
+            release_assets/LingoPulse-v1.0.7.apk
             release_assets/LingoPulse-v1.0.6.apk
             release_assets/LingoPulse-v1.0.5.apk
             release_assets/LingoPulse-v1.0.4.apk

@@ -158,10 +158,13 @@ export default function ProfileScreen() {
           <CharacterView
             character={selectedCompanion}
             mood="idle"
-            size={145}
+            width={280}
+            height={210}
             roundMask={false}
             showStage={true}
             environmentType="auto"
+            cameraPreset="fullBody"
+            enableOrbit={true}
             interactive={true}
             targetLanguage={user?.targetLanguage || 'es'}
             message={getCharacterQuote(selectedCompanion, 'intro', user?.targetLanguage || 'es')}

@@ -11,6 +11,7 @@ const projectRoot = __dirname;
 // Exclude project-root native build outputs & exported dist folders from Metro file crawling
 // (Anchored to projectRoot so node_modules/*/dist is NEVER blocked!)
 config.resolver = config.resolver || {};
+config.resolver.assetExts = Array.from(new Set([...(config.resolver.assetExts || []), 'glb', 'gltf']));
 config.resolver.blockList = [
   new RegExp(`^${escapeRegExp(path.join(projectRoot, 'android', '.gradle'))}[/\\\\].*`),
   new RegExp(`^${escapeRegExp(path.join(projectRoot, 'android', 'build'))}[/\\\\].*`),

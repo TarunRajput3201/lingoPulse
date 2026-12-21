@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Modal,
   ScrollView,
+  useWindowDimensions,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import {
@@ -33,6 +34,7 @@ import { COLORS, RADII, SHADOWS, TYPOGRAPHY, LAYOUT } from '../../src/constants/
 import { HeaderBar } from '../../src/components/HeaderBar';
 import { Button3D } from '../../src/components/Button3D';
 import { CharacterView } from '../../src/components/character/CharacterView';
+import { WorldEnvironmentType } from '../../src/components/character/models/Environment3DBuilder';
 import { CharacterIntroModal } from '../../src/components/character/CharacterIntroModal';
 import { KnownLanguagePickerModal } from '../../src/components/KnownLanguagePickerModal';
 import { getCharacterQuote } from '../../src/components/character/Character3DRegistry';
@@ -47,7 +49,9 @@ import { getKnownLanguageMeta, t, COMMON_CONCEPT_TRANSLATIONS } from '../../src/
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { width: screenWidth } = useWindowDimensions();
   const { user, token, isLoading, setKnownLanguage } = useAuth();
+  const [heroEnv, setHeroEnv] = useState<WorldEnvironmentType>('classroom');
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -241,34 +245,78 @@ export default function HomeScreen() {
 
   const renderHeader = () => (
     <>
-      {/* 1. 3D Floating Companion Hero Island & Progress Banner */}
+      {/* 1. Interactive 3D Hero Companion & Environment Stage */}
       <View style={styles.learnerBanner}>
-        <View style={styles.learnerBannerLeft}>
+        <View style={styles.heroStageBox}>
+          <View style={styles.heroStageTopRow}>
+            <View style={styles.heroOrbitPill}>
+              <Sparkles size={12} color={COLORS.secondaryDark} />
+              <Text style={styles.heroOrbitText}>Interactive 3D • Drag 360°</Text>
+            </View>
+            <View style={styles.streakBadgeRow}>
+              <Flame size={15} color={COLORS.orange} fill={COLORS.orange} />
+              <Text style={styles.streakBadgeText}>
+                {user?.currentStreak ?? 1} Day Streak
+              </Text>
+            </View>
+          </View>
+
           <CharacterView
             character="maya"
             mood="idle"
-            size={90}
+            width={Math.min(screenWidth - 64, 420)}
+            height={205}
             showStage={true}
-            environmentType="classroom"
+            environmentType={heroEnv}
+            cameraPreset="fullBody"
+            enableOrbit={true}
             roundMask={false}
             interactive={true}
             targetLanguage={targetLang}
             paused={!isScreenFocused}
           />
-          <View style={{ marginLeft: 12, flex: 1 }}>
-            <Text style={styles.learnerTitle}>
-              {t(knownLang, 'home.welcome', { name: user?.displayName || 'Learner' })} ✨
-            </Text>
-            <Text style={styles.learnerSubtitle} numberOfLines={2}>
-              {getCharacterQuote('maya', 'intro', targetLang)}
-            </Text>
-            <View style={styles.streakBadgeRow}>
-              <Flame size={16} color={COLORS.orange} fill={COLORS.orange} />
-              <Text style={styles.streakBadgeText}>
-                {user?.currentStreak ?? 1} Day Streak Active
-              </Text>
-            </View>
-          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.envChipsRow}
+          >
+            {(
+              [
+                { id: 'classroom', label: 'Classroom' },
+                { id: 'studio', label: 'Studio' },
+                { id: 'cafe', label: 'Café' },
+                { id: 'city', label: 'City' },
+                { id: 'airport', label: 'Airport' },
+                { id: 'challenge', label: 'Arena' },
+              ] as { id: WorldEnvironmentType; label: string }[]
+            ).map((env) => {
+              const active = heroEnv === env.id;
+              return (
+                <Pressable
+                  key={env.id}
+                  onPress={() => {
+                    HapticsService.lightTap();
+                    setHeroEnv(env.id);
+                  }}
+                  style={[styles.envChip, active && styles.envChipActive]}
+                >
+                  <Text style={[styles.envChipText, active && styles.envChipTextActive]}>
+                    {env.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        <View style={styles.heroInfoFooter}>
+          <Text style={styles.learnerTitle}>
+            {t(knownLang, 'home.welcome', { name: user?.displayName || 'Learner' })} ✨
+          </Text>
+          <Text style={styles.learnerSubtitle} numberOfLines={2}>
+            {getCharacterQuote('maya', 'intro', targetLang)}
+          </Text>
         </View>
       </View>
 
@@ -423,9 +471,20 @@ export default function HomeScreen() {
     </>
   );
 
-  const renderUnitItem = ({ item: unit, index: unitIdx }: { item: any; index: number }) => (
+  const WORLD_DISTRICTS = [
+    'Beginner Village',
+    'Vocabulary District',
+    'Conversation Town',
+    'Grammar Academy',
+    'Pronunciation Studio',
+    'Travel & Mastery Destination',
+  ];
+
+  const renderUnitItem = ({ item: unit, index: unitIdx }: { item: any; index: number }) => {
+    const districtName = WORLD_DISTRICTS[Math.min(WORLD_DISTRICTS.length - 1, Math.floor((unit.unitNumber - 1) / 8))];
+    return (
     <View key={unit.id} style={styles.unitContainer}>
-      {/* Unit Header Banner */}
+      {/* World District & Unit Header Banner */}
       <View
         style={[
           styles.unitBanner,
@@ -438,7 +497,7 @@ export default function HomeScreen() {
         <View style={{ flex: 1 }}>
           <View style={styles.sectionBadge}>
             <Text style={styles.sectionBadgeText}>
-              SECTION {Math.ceil(unit.unitNumber / 10)} ({unit.unitNumber <= 10 ? 'A1' : unit.unitNumber <= 20 ? 'A2' : unit.unitNumber <= 30 ? 'B1' : unit.unitNumber <= 40 ? 'B2' : 'C1'}) • UNIT {unit.unitNumber}
+              {districtName.toUpperCase()} • SECTION {Math.ceil(unit.unitNumber / 10)} ({unit.unitNumber <= 10 ? 'A1' : unit.unitNumber <= 20 ? 'A2' : unit.unitNumber <= 30 ? 'B1' : unit.unitNumber <= 40 ? 'B2' : 'C1'}) • UNIT {unit.unitNumber}
             </Text>
           </View>
           <Text style={styles.unitBannerTitle}>{unit.title}</Text>
@@ -463,6 +522,7 @@ export default function HomeScreen() {
         {(unit.lessons || []).map((lesson: any, lessonIdx: number) => {
           const offsets = [0, 46, 0, -46];
           const offsetX = offsets[lessonIdx % offsets.length];
+          const isLastNode = lessonIdx === (unit.lessons || []).length - 1;
 
           return (
             <View
@@ -472,6 +532,14 @@ export default function HomeScreen() {
                 { transform: [{ translateX: offsetX }] },
               ]}
             >
+              {!isLastNode && (
+                <View
+                  style={[
+                    styles.pathConnector,
+                    lesson.isCompleted && styles.pathConnectorCompleted,
+                  ]}
+                />
+              )}
               {lesson.isCurrent && (
                 <View style={styles.startBadgeWrapper}>
                   <View style={styles.startBadge}>
@@ -560,7 +628,8 @@ export default function HomeScreen() {
         </View>
       </View>
     </View>
-  );
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -718,15 +787,87 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   learnerBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: 'column',
     backgroundColor: COLORS.white,
     marginHorizontal: 16,
     marginTop: 14,
     padding: 14,
     borderRadius: 24,
     ...SHADOWS.card3D,
+  },
+  heroStageBox: {
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 20,
+    paddingTop: 10,
+    paddingBottom: 10,
+    paddingHorizontal: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  heroStageTopRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    marginBottom: 4,
+  },
+  heroOrbitPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#E0F2FE',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  heroOrbitText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.secondaryDark,
+  },
+  envChipsRow: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 6,
+    paddingTop: 6,
+  },
+  envChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  envChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primaryDark,
+  },
+  envChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.charcoal,
+  },
+  envChipTextActive: {
+    color: COLORS.white,
+  },
+  heroInfoFooter: {
+    marginTop: 12,
+    paddingHorizontal: 4,
+  },
+  pathConnector: {
+    position: 'absolute',
+    bottom: -24,
+    width: 6,
+    height: 28,
+    borderRadius: 3,
+    backgroundColor: '#E2E8F0',
+    zIndex: -1,
+  },
+  pathConnectorCompleted: {
+    backgroundColor: COLORS.primary,
   },
   learnerBannerLeft: {
     flexDirection: 'row',

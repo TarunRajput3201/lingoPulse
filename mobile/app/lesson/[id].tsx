@@ -7,6 +7,7 @@ import {
   Pressable,
   ActivityIndicator,
   Modal,
+  useWindowDimensions,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
@@ -98,6 +99,7 @@ export default function LessonScreen() {
   const id = typeof rawId === 'string' ? rawId : String(rawId || '');
 
   const router = useRouter();
+  const { width: screenWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { user, token, refreshUser, updateUserLocally } = useAuth();
 
@@ -606,11 +608,14 @@ export default function LessonScreen() {
             <CharacterView
               character={isPassed ? 'pip' : 'maya'}
               pose={isPassed ? 'levelUp' : 'helper'}
-              size={215}
+              width={280}
+              height={220}
               roundMask={false}
               showStage={true}
               themeMode={isPassed ? 'celebration' : 'daylight'}
               environmentType="auto"
+              cameraPreset="fullBody"
+              enableOrbit={true}
               interactive={true}
               targetLanguage={activeTargetLanguage}
             />
@@ -756,9 +761,12 @@ export default function LessonScreen() {
                 ? 'wrong'
                 : 'idle'
             }
-            size={175}
+            width={Math.min(screenWidth - 40, 420)}
+            height={195}
             showStage={true}
             environmentType="auto"
+            cameraPreset="fullBody"
+            enableOrbit={true}
             interactive={true}
             targetLanguage={activeTargetLanguage}
             message={
